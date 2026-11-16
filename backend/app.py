@@ -33,7 +33,7 @@ def _load_env(path: str) -> None:
 
 _load_env(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
-from . import ask, db, health, nutrition, prices, products  # noqa: E402
+from . import ask, backup, db, health, nutrition, prices, products  # noqa: E402
 from .extractor import Recipe, extract_recipe  # noqa: E402
 from .media import fetch  # noqa: E402
 
@@ -597,7 +597,21 @@ def _resume_work() -> None:
             pool.submit(compute_nutrition, r["id"])
 
 
+def backup_loop() -> None:
+    """Sauvegarde quotidienne dans iCloud Drive : vérifiée au démarrage puis toutes les heures."""
+    while True:
+        try:
+            if path := backup.run_if_due(THUMBS):
+                print(f"Sauvegarde du carnet : {path}", flush=True)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        time.sleep(3600)
+
+
 pool.submit(_backfill_thumbnails)
+# Pas de sauvegarde pour les serveurs de test lancés sur une copie de la base (RECIPES_DB)
+if os.environ.get("BACKUP", "1") != "0" and "RECIPES_DB" not in os.environ:
+    threading.Thread(target=backup_loop, name="sauvegarde", daemon=True).start()
 threading.Thread(target=import_worker, name="file-import", daemon=True).start()
 if os.environ.get("RESUME_WORK", "1") != "0":
     _resume_work()

@@ -91,6 +91,17 @@ une séance. Les étapes du Raccourci, avec la bonne adresse, sont dans l'appli 
   cours » avec l'étape ou la place dans la file, et permet d'annuler un lien en attente. Un import
   interrompu (serveur arrêté) reprend sa place dans la file au redémarrage.
 
+## Sauvegarde
+
+Le serveur sauvegarde le carnet une fois par jour (au démarrage puis vérification toutes les
+heures) dans **iCloud Drive › Carnet de cuisine - sauvegardes** : une archive
+`carnet-AAAA-MM-JJ_HHMM.zip` avec la base (`recipes.db`) et les photos (`thumbs/`), les 30
+dernières sont gardées (`backend/backup.py`). Autre dossier : variable `BACKUP_DIR` ;
+désactiver : `BACKUP=0`. Sauvegarde immédiate : `.venv/bin/python -m backend.backup`.
+
+**Restaurer** : arrêter le serveur, décompresser l'archive choisie, remplacer `recipes.db` et
+le dossier `thumbs/` du projet par ceux de l'archive, relancer le serveur.
+
 ## Questions sur la nutrition
 
 Sous les valeurs nutritionnelles de chaque recette, « Une question sur ces valeurs ? » : Claude
