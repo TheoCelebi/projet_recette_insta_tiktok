@@ -2,7 +2,9 @@
 <html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- maximum-scale : iOS ne zoome plus sur un champ touché (le zoom à deux doigts reste possible) ;
+     un zoom resté actif décalait la barre d'onglets du bas -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Mon carnet</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#1A1512">
@@ -63,7 +65,7 @@
   /* Import */
   .import { display: flex; gap: 6px; padding: 5px 5px 5px 16px; border: 1px solid var(--line);
             border-radius: 99px; background: var(--card); margin-bottom: 18px; }
-  .import input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 15px var(--sans); outline: none; }
+  .import input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 16px var(--sans); outline: none; }
   .import input::placeholder { color: var(--muted); }
   .btn { background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 10px 18px; }
   .btn.ghost { background: none; color: var(--ink); border: 1px solid var(--line); }
@@ -244,6 +246,7 @@
   .field input, .field textarea { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink);
                                   border-radius: 12px; padding: 12px 14px; font: 16px var(--sans); outline: none; resize: vertical; }
   .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  input, textarea, select { font-size: max(16px, 1em); }  /* sous 16 px, iOS zoome en touchant le champ */
   .check-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line);
                cursor: pointer; font-size: 16px; }
   .sheet .actions { margin-top: 18px; }
@@ -287,7 +290,7 @@
   /* Liste de courses */
   .shop-add { display: flex; gap: 6px; padding: 5px 5px 5px 16px; border: 1px solid var(--line); border-radius: 99px;
               background: var(--card); margin: 16px 0 18px; }
-  .shop-add input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 15px var(--sans); outline: none; }
+  .shop-add input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 16px var(--sans); outline: none; }
   ul.shop { list-style: none; padding: 0; margin: 0 0 24px; }
   ul.shop li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start;
                padding: 12px 0; border-bottom: 1px dotted var(--line); }
@@ -328,7 +331,7 @@
   .ing-edit input, .step-edit textarea { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink);
               border-radius: 10px; padding: 9px 10px; font: 15px var(--sans); outline: none; }
   .ing-edit input:focus, .step-edit textarea:focus { border-color: var(--accent); }
-  .ing-edit .note-in { grid-column: 1 / 4; font-size: 14px; }
+  .ing-edit .note-in { grid-column: 1 / 4; }
   .del-row { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); color: var(--muted); display: grid; place-items: center; }
   .del-row svg { width: 14px; height: 14px; }
   .step-edit { display: grid; grid-template-columns: 28px minmax(0, 1fr) 32px; gap: 8px; align-items: start; padding: 8px 0; }
