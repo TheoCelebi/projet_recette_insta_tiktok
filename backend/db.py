@@ -76,6 +76,22 @@ def init() -> None:
             product_code TEXT NOT NULL,
             PRIMARY KEY (recipe_id, ingredient_index)
         )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS journal_entries (
+            id TEXT PRIMARY KEY,               -- choisi par l'appli (ajout possible hors ligne)
+            date TEXT NOT NULL,                -- AAAA-MM-JJ
+            data TEXT NOT NULL,                -- aliment, portions, kcal et macros figés au moment de l'ajout
+            created_at REAL NOT NULL
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS journal_date ON journal_entries (date)")
+        c.execute("""CREATE TABLE IF NOT EXISTS weights (
+            date TEXT PRIMARY KEY,             -- pesée saisie dans l'appli (Santé : voir health_days)
+            kg REAL NOT NULL,
+            updated_at REAL NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL                -- JSON
+        )""")
         c.execute("""CREATE TABLE IF NOT EXISTS prices (
             line TEXT PRIMARY KEY,             -- article tel qu'affiché : « 1,6 kg poulet »
             eur REAL NOT NULL,                 -- prix estimé de ce qu'on achète
@@ -361,3 +377,61 @@ def save_prices(prices: dict[str, dict]) -> None:
     with _conn() as c:
         c.executemany("INSERT OR REPLACE INTO prices (line, eur, pack, created_at) VALUES (?, ?, ?, ?)",
                       [(line, p["eur"], p["pack"], time.time()) for line, p in prices.items()])
+
+
+# ---------- Journal alimentaire, pesées, profil ----------
+
+def get_setting(key: str, default=None):
+    with _conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return json.loads(r["value"]) if r else default
+
+
+def set_setting(key: str, value) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value, ensure_ascii=False)))
+
+
+def journal_since(day: str) -> list[dict]:
+    with _conn() as c:
+        rows = c.execute("SELECT * FROM journal_entries WHERE date >= ? ORDER BY date, created_at", (day,)).fetchall()
+    return [{**json.loads(r["data"]), "id": r["id"], "date": r["date"], "created_at": r["created_at"]} for r in rows]
+
+
+def add_journal_entry(entry: dict) -> None:
+    data = {k: v for k, v in entry.items() if k not in ("id", "date", "created_at")}
+    with _conn() as c:  # OR IGNORE : un ajout fait hors ligne peut être renvoyé deux fois
+        c.execute("INSERT OR IGNORE INTO journal_entries (id, date, data, created_at) VALUES (?, ?, ?, ?)",
+                  (entry["id"], entry["date"], json.dumps(data, ensure_ascii=False), entry.get("created_at") or time.time()))
+
+
+def delete_journal_entry(eid: str) -> None:
+    with _conn() as c:
+        c.execute("DELETE FROM journal_entries WHERE id = ?", (eid,))
+
+
+def weights_since(day: str) -> list[dict]:
+    """Pesées de l'appli et de l'app Santé, une par jour (celle de l'appli l'emporte)."""
+    out: dict[str, dict] = {}
+    with _conn() as c:
+        for r in c.execute("SELECT date, data FROM health_days WHERE date >= ?", (day,)):
+            if (kg := json.loads(r["data"]).get("weight_kg")):
+                out[r["date"]] = {"date": r["date"], "kg": kg, "source": "sante"}
+        for r in c.execute("SELECT date, kg FROM weights WHERE date >= ?", (day,)):
+            out[r["date"]] = {"date": r["date"], "kg": r["kg"], "source": "appli"}
+    return sorted(out.values(), key=lambda w: w["date"])
+
+
+def set_weight(day: str, kg: float | None) -> None:
+    with _conn() as c:
+        if kg is None:
+            c.execute("DELETE FROM weights WHERE date = ?", (day,))
+        else:
+            c.execute("INSERT OR REPLACE INTO weights (date, kg, updated_at) VALUES (?, ?, ?)", (day, kg, time.time()))
+
+
+def health_since(day: str) -> list[dict]:
+    with _conn() as c:
+        rows = c.execute("SELECT date, data FROM health_days WHERE date >= ? ORDER BY date", (day,)).fetchall()
+    return [{"date": r["date"], **{k: v for k, v in json.loads(r["data"]).items()
+                                   if k in ("active_kcal", "steps", "exercise_minutes", "workout_minutes")}} for r in rows]

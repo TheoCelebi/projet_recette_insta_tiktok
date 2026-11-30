@@ -23,7 +23,7 @@ légende + audio + images, puis demander à un LLM de structurer le tout.
 | `backend/extractor.py` | Prompt + schéma `Recipe` (Pydantic), appel Claude |
 | `backend/db.py` | Stockage SQLite |
 | `backend/app.py` | API FastAPI, traitement en arrière-plan, endpoint de partage `/share` |
-| `frontend/` | Web app mobile (PWA) : liste, recherche, fiche, portions, liste de courses |
+| `frontend/` | Web app mobile (PWA) : liste, recherche, fiche, portions, liste de courses, journal |
 
 ## Valeurs nutritionnelles
 
@@ -122,6 +122,31 @@ Les 10 dernières questions de chaque recette sont gardées sur l'appareil.
 - **Prix estimé** : chaque article affiche un prix moyen en supermarché (paquet entier, marque
   distributeur) et la liste un total. Estimé par Sonnet (`prices.py`), gardé 2 mois en base
   (table `prices`) : seuls les articles jamais vus déclenchent un appel à l'IA.
+
+## Journal et objectif de sèche
+
+Page `#/journal`, ouverte depuis la carte « Journal » de l'accueil.
+
+- **Profil** : sexe, âge, taille, poids, objectif (sèche, maintien, prise de masse), rythme de
+  sèche (−10, −20 ou −25 %), protéines par kg et activité habituelle.
+- **Objectif du jour**, calculé par l'appli : métabolisme de base (Mifflin-St Jeor) × 1,2 + calories
+  actives de l'app Santé (celles du jour, sinon la moyenne des 7 derniers jours) ; sans données
+  Santé, un facteur d'activité. Puis le déficit de sèche, jamais sous le métabolisme de base.
+  Protéines = g/kg × poids, lipides ≥ 0,8 g/kg et 25 % des calories, glucides = le reste. Le
+  détail du calcul est affiché sous « Comment est calculé cet objectif ? ».
+- **Noter ce qu'on mange** : une recette du carnet (« J'ai mangé ça » sur la fiche, ½ à
+  2 portions), un produit scanné (quantité en g, valeurs de l'étiquette) ou une saisie libre.
+  Les valeurs sont figées au moment de l'ajout ; les entrées sont rangées par repas selon l'heure.
+  Flèches ‹ › pour revoir ou compléter un jour passé.
+- **Poids** : pesée du jour (dans l'appli, ou envoyée par le Raccourci Santé ; celle de l'appli
+  l'emporte), courbe sur 4 semaines et tendance (moyenne des 7 derniers jours comparée à la
+  semaine d'avant) avec un conseil : stagnation, bon rythme (0,5 à 1 % par semaine) ou trop rapide.
+- **Hors ligne** : ajouter, retirer, peser et modifier le profil marchent sans le Mac ; les
+  changements sont appliqués tout de suite et envoyés dans l'ordre à son retour. Chaque entrée a
+  un identifiant choisi par l'appli, donc un envoi répété ne crée pas de doublon.
+- API : `GET /api/journal`, `PUT /api/journal/profile`, `POST /api/journal/entries`,
+  `DELETE /api/journal/entries/{id}`, `PUT /api/journal/weights` (tables `journal_entries`,
+  `weights`, `settings`).
 
 ## Lancer
 
