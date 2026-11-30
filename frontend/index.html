@@ -257,6 +257,22 @@
   .today-stats b { display: block; font: 400 20px var(--serif); color: var(--ink); }
   .today.setup { border-style: dashed; }
   .today .recover { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px dotted var(--line); }
+  /* Journal */
+  .today-main .accent { color: var(--accent); font-weight: 400; } .today-main .danger { color: var(--danger); font-weight: 400; }
+  .jbar { height: 6px; border-radius: 99px; background: var(--wash); overflow: hidden; }
+  .jbar i { display: block; height: 100%; border-radius: 99px; }
+  .jmacros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; font-size: 12px; color: var(--soft); }
+  .jmacros b { display: block; font: 400 15px var(--serif); color: var(--ink); margin: 2px 0 5px; }
+  .jwhy { margin-top: 14px; padding-top: 10px; border-top: 1px dotted var(--line); font-size: 13px; color: var(--soft); }
+  .jwhy summary { cursor: pointer; color: var(--accent); }
+  .jwhy p { margin: 8px 0 0; line-height: 1.5; } .jwhy b { color: var(--ink); font-weight: 600; }
+  .jday { display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; }
+  .jday b { font: 400 18px var(--serif); text-transform: capitalize; }
+  .jday .icon-btn { font-size: 22px; } .jday .icon-btn:disabled { opacity: .3; }
+  .jgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .jspark { width: 100%; height: 60px; display: block; margin: 4px 0 0; }
+  .field select { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px;
+                  padding: 12px 14px; font: 16px var(--sans); appearance: none; }
   .steps-howto { padding-left: 20px; margin: 0 0 20px; }
   .steps-howto li { margin: 0 0 12px; line-height: 1.5; }
   .steps-howto b { font-weight: 600; }
@@ -476,6 +492,7 @@ function setOffline(v) {
   if (v && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; route(); }, RETRY_MS);
   if (!v && readQueue().length) setTimeout(flushQueue, 0);  // Mac de retour : on envoie les liens gardés
   if (!v && readOps().length) setTimeout(flushShopOps, 0);   // … et les changements de la liste de courses
+  if (!v && readJOps().length) setTimeout(flushJournalOps, 0);  // … et ceux du journal
 }
 
 /* ---------- File d'attente : liens ajoutés hors ligne, envoyés au retour du Mac ---------- */
@@ -769,6 +786,7 @@ function renderHome(list, folders = []) {
     ${offlineBanner()}
     ${queueHtml()}
     ${importsHtml(list)}
+    ${journalCard()}
     ${todayCard(list)}`;
 
   if (!list.length) {
@@ -920,6 +938,7 @@ function renderDetail(r) {
       ${macroStrip(r, st)}
       ${offline ? "" : `<button class="btn ghost cook-cta" id="to-shop" style="margin-bottom:10px">${ICONS.cart} Ajouter à la liste de courses</button>`}
       <button class="btn cook-cta" id="cook">${ICONS.pan} Commencer à cuisiner</button>
+      ${pp(r) ? `<button class="btn ghost cook-cta" id="ate" style="margin-top:-16px">${ICONS.notebook} J'ai mangé ça</button>` : ""}
       <div class="sec-title"><h3>Ingrédients</h3>
         <div class="stepper"><button data-s="-1" aria-label="Moins de personnes">−</button>
         <span>${st.servings} pers.</span><button data-s="1" aria-label="Plus de personnes">+</button></div></div>
@@ -946,6 +965,8 @@ function renderDetail(r) {
       navigator.clipboard.writeText(`${d.title} (${st.servings} pers.)\n${lines.join("\n")}`).then(() => toast("Liste copiée"));
     };
     document.getElementById("cook").onclick = () => cookMode(d, ratio);
+    const ate = document.getElementById("ate");
+    if (ate) ate.onclick = () => eatRecipeSheet(r);
     const ts = document.getElementById("to-shop");
     if (ts) ts.onclick = async () => {
       try {
@@ -1455,6 +1476,358 @@ function renderHealth(h) {
   return JSON.stringify([h, offline]);
 }
 
+/* ---------- Journal alimentaire et objectif (sèche) ----------
+   Ce qu'on mange (recettes du carnet, produits scannés, saisie libre), les pesées et le profil.
+   Ajouts, suppressions et pesées marchent hors ligne : appliqués tout de suite, envoyés au Mac
+   dans l'ordre à son retour (même principe que la liste de courses). */
+const JSTORE = "journal-cache", JOPS = "journal-ops";
+const readJournal = () => { try { return JSON.parse(ls.get(JSTORE)) || {}; } catch { return {}; } };
+const readJOps = () => { try { return JSON.parse(ls.get(JOPS)) || []; } catch { return []; } };
+const addDays = (iso, n) => { const d = new Date(iso + "T12:00"); d.setDate(d.getDate() + n);
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const mean = a => a.reduce((t, x) => t + x, 0) / a.length;
+const kg1 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function applyJournalOps(j, ops) {
+  let { entries = [], weights = [], profile = null } = j;
+  for (const o of ops) {
+    if (o.kind === "add") { if (!entries.some(e => e.id === o.entry.id)) entries = [...entries, o.entry]; }
+    else if (o.kind === "del") entries = entries.filter(e => e.id !== o.id);
+    else if (o.kind === "weight") weights = [...weights.filter(w => w.date !== o.date),
+      ...(o.kg ? [{ date: o.date, kg: o.kg, source: "appli" }] : [])].sort((a, b) => a.date.localeCompare(b.date));
+    else if (o.kind === "profile") profile = o.profile;
+  }
+  return { ...j, entries, weights, profile };
+}
+function queueJournal(ops) {
+  ls.set(JOPS, JSON.stringify([...readJOps(), ...ops]));
+  ls.set(JSTORE, JSON.stringify(applyJournalOps(readJournal(), ops)));
+  if (location.hash === "#/journal") renderJournal(readJournal());
+  flushJournalOps();
+}
+let journalFlushing = false;
+async function flushJournalOps() {
+  if (journalFlushing || offline || !readJOps().length) return;
+  journalFlushing = true;
+  try {
+    for (let op; (op = readJOps()[0]);) {
+      const [path, method, body] = op.kind === "add" ? ["/api/journal/entries", "POST", op.entry]
+        : op.kind === "del" ? [`/api/journal/entries/${op.id}`, "DELETE"]
+        : op.kind === "weight" ? ["/api/journal/weights", "PUT", { date: op.date, kg: op.kg }]
+        : ["/api/journal/profile", "PUT", op.profile];
+      try { await api(path, { method, ...(body && { body: JSON.stringify(body) }) }); }
+      catch (e) {
+        if (e instanceof TypeError) { setOffline(true); return; }  // Mac injoignable : la suite attend
+        toast(`Journal : ${e.message}`);  // refusé par le serveur : on passe à la suite
+      }
+      ls.set(JOPS, JSON.stringify(readJOps().slice(1)));
+    }
+    ls.set(JSTORE, JSON.stringify(applyJournalOps(await api("/api/journal"), readJOps())));
+    if (location.hash === "#/journal") renderJournal(readJournal());
+  } catch { /* nouvelle tentative au retour du Mac */ }
+  finally { journalFlushing = false; }
+}
+
+// Objectif du jour. Dépense = métabolisme de base (Mifflin-St Jeor) × 1,2 + calories actives de
+// l'app Santé (celles du jour, sinon la moyenne des 7 derniers jours) ; sans Santé, un facteur
+// d'activité. Sèche : déficit de 10 à 25 %, jamais sous le métabolisme de base.
+const PACE = { douce: 0.10, standard: 0.20, rapide: 0.25 };
+const PACE_LABEL = { douce: "douce (−10 %)", standard: "standard (−20 %)", rapide: "rapide (−25 %)" };
+const ACTIVITY = { faible: 1.35, moyenne: 1.5, elevee: 1.7 };
+const GOAL_LABEL = { seche: "Sèche", maintien: "Maintien", masse: "Prise de masse" };
+const latestWeight = j => (j.weights || []).at(-1)?.kg || j.profile?.weight_kg || null;
+function targets(j, day = isoToday()) {
+  const p = j.profile, w = latestWeight(j);
+  if (!p || !w) return null;
+  const bmr = 10 * w + 6.25 * p.height_cm - 5 * p.age + (p.sex === "h" ? 5 : -161);
+  const health = j.health || [], hd = health.find(h => h.date === day && h.active_kcal != null);
+  const recent = health.filter(h => h.date < day && h.date >= addDays(day, -7) && h.active_kcal != null);
+  let active = null, source = "";
+  if (hd) { active = hd.active_kcal; source = "calories actives du jour (app Santé)"; }
+  else if (recent.length >= 3) { active = mean(recent.map(h => h.active_kcal)); source = `moyenne de tes calories actives sur ${recent.length} jours (app Santé)`; }
+  const tdee = active != null ? bmr * 1.2 + active : bmr * ACTIVITY[p.activity];
+  const adj = p.goal === "seche" ? -PACE[p.pace] : p.goal === "masse" ? 0.10 : 0;
+  let kcal = tdee * (1 + adj);
+  const floored = kcal < bmr;
+  kcal = Math.round(Math.max(kcal, bmr) / 10) * 10;
+  const protein = Math.round(p.protein_per_kg * w);
+  const fat = Math.round(Math.max(0.8 * w, kcal * 0.25 / 9));
+  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  return { kcal, protein, fat, carbs, bmr: Math.round(bmr), tdee: Math.round(tdee), active, source, weight: w, floored, adj };
+}
+// Tendance du poids : moyenne des 7 derniers jours comparée aux 7 jours d'avant
+function weightTrend(j, goal) {
+  const ws = j.weights || [], day = isoToday();
+  const span = (a, b) => ws.filter(w => w.date > addDays(day, -b) && w.date <= addDays(day, -a)).map(w => w.kg);
+  const now = span(0, 7), before = span(7, 14);
+  if (now.length < 2 || before.length < 2) return null;
+  const delta = mean(now) - mean(before), pct = delta / mean(before) * 100;
+  const msg = goal === "seche"
+    ? pct > -0.25 ? "Ça stagne : vérifie que tu notes tout, ou baisse d'environ 100 kcal par jour."
+      : pct >= -0.5 ? "Ça descend doucement : c'est bon pour garder le muscle."
+      : pct >= -1 ? "Bon rythme de sèche (0,5 à 1 % par semaine)."
+      : "Trop rapide : tu risques de perdre du muscle. Ajoute environ 150 kcal par jour."
+    : goal === "masse"
+    ? pct < 0.1 ? "Le poids ne monte pas : ajoute environ 150 kcal par jour."
+      : pct <= 0.5 ? "Bon rythme de prise de masse." : "Ça monte vite : une partie sera du gras, réduis un peu."
+    : Math.abs(pct) <= 0.3 ? "Poids stable." : "Ton poids bouge : ajuste un peu ton objectif.";
+  return { now: mean(now), delta, pct, msg };
+}
+const dayTotals = (j, day) => (j.entries || []).filter(e => e.date === day)
+  .reduce((t, e) => ({ kcal: t.kcal + e.kcal, protein: t.protein + e.protein_g, carbs: t.carbs + e.carbs_g, fat: t.fat + e.fat_g }),
+    { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+const MEALS = ["Petit-déjeuner", "Déjeuner", "Collation", "Dîner"];
+const mealOf = e => { const h = new Date((e.created_at || 0) * 1000).getHours(); return h < 11 ? 0 : h < 15 ? 1 : h < 18 ? 2 : 3; };
+const bar = (v, max, color) => `<div class="jbar"><i style="width:${Math.min(100, max ? v / max * 100 : 0)}%;background:${color}"></i></div>`;
+
+function addJournal(entry, day = isoToday()) {
+  // created_at : heure réelle pour aujourd'hui (repas déduit de l'heure), midi pour un autre jour
+  const created_at = day === isoToday() ? Date.now() / 1000 : new Date(day + "T12:00").getTime() / 1000;
+  const e = { id: newShopId(), date: day, created_at, kind: "libre", recipe_id: null, product_code: null,
+    portions: null, grams: null, protein_g: 0, carbs_g: 0, fat_g: 0, ...entry };
+  for (const k of ["kcal", "protein_g", "carbs_g", "fat_g"]) e[k] = Math.round((e[k] || 0) * 10) / 10;
+  queueJournal([{ kind: "add", entry: e }]);
+  const t = targets(readJournal(), day);
+  if (t) { const left = t.kcal - dayTotals(readJournal(), day).kcal;
+    toast(left >= 0 ? `Ajouté · reste ${nf(left)} kcal` : `Ajouté · ${nf(-left)} kcal au-dessus de l'objectif`); }
+  else toast("Ajouté au journal");
+}
+
+// Portions mangées d'une recette du carnet
+function eatRecipeSheet(r, day = isoToday(), after = () => {}) {
+  const per = pp(r);
+  if (!per) return toast("Valeurs nutritionnelles pas encore calculées.");
+  const el = openSheet(`<h3>J'ai mangé…</h3><p class="meta" style="margin:-6px 0 14px">${esc(r.data.title)}</p>
+    <div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${[0.5, 1, 1.5, 2].map(n => `<button class="chip${n === 1 ? " on" : ""}" data-por="${n}">${fmtQty(n)} portion${n > 1 ? "s" : ""}</button>`).join("")}</div>
+    <p class="meta" id="por-info" style="margin:14px 0 0"></p>
+    <div class="actions"><button class="btn" id="por-ok">Ajouter au journal</button></div>`);
+  let por = 1;
+  const info = () => el.querySelector("#por-info").textContent =
+    `${nf(per.kcal * por)} kcal · ${Math.round(per.protein_g * por)} g de protéines · ${Math.round(per.carbs_g * por)} g de glucides · ${Math.round(per.fat_g * por)} g de lipides`;
+  el.querySelectorAll("[data-por]").forEach(b => b.onclick = () => {
+    por = Number(b.dataset.por); el.querySelectorAll("[data-por]").forEach(x => x.classList.toggle("on", x === b)); info(); });
+  info();
+  el.querySelector("#por-ok").onclick = () => {
+    el.remove();
+    addJournal({ kind: "recette", name: r.data.title, recipe_id: r.id, portions: por, kcal: per.kcal * por,
+      protein_g: per.protein_g * por, carbs_g: per.carbs_g * por, fat_g: per.fat_g * por }, day);
+    after();
+  };
+}
+// Quantité mangée d'un produit scanné (valeurs de l'étiquette pour 100 g)
+function eatProductSheet(p, day = isoToday()) {
+  const v = p.per_100g;
+  if (!v || v.kcal == null) return toast("Pas de valeurs nutritionnelles pour ce produit.");
+  const el = openSheet(`<h3>J'ai mangé…</h3><p class="meta" style="margin:-6px 0 14px">${esc(p.name)}</p>
+    <label class="field"><span>Quantité (g ou mL)</span><input id="pg" inputmode="decimal" autocomplete="off"
+      value="${Math.round(p.serving_g || 100)}"></label>
+    <p class="meta" id="pg-info"></p>
+    <div class="actions"><button class="btn" id="pg-ok">Ajouter au journal</button></div>`);
+  const g = () => Number(el.querySelector("#pg").value.replace(",", ".")) || 0;
+  const info = () => el.querySelector("#pg-info").textContent =
+    `${nf(v.kcal * g() / 100)} kcal · ${Math.round((v.protein_g || 0) * g() / 100)} g de protéines`;
+  el.querySelector("#pg").oninput = info; info();
+  el.querySelector("#pg-ok").onclick = () => {
+    if (!g()) return;
+    el.remove();
+    addJournal({ kind: "produit", name: [p.name, p.brand].filter(Boolean).join(" · "), product_code: p.code, grams: g(),
+      kcal: v.kcal * g() / 100, protein_g: (v.protein_g || 0) * g() / 100, carbs_g: (v.carbs_g || 0) * g() / 100,
+      fat_g: (v.fat_g || 0) * g() / 100 }, day);
+  };
+}
+// Ajout depuis le journal : une recette du carnet ou une saisie libre
+function journalAddSheet(day) {
+  const recipes = readStore().filter(r => r.data?.is_recipe && pp(r));
+  const el = openSheet(`<h3>Ajouter</h3>
+    <div class="seg" role="group" style="margin-bottom:14px"><button class="on" data-jt="rec">Mes recettes</button>
+      <button data-jt="free">Saisie libre</button><a href="#/scan" id="j-scan" style="padding:6px 12px;font-size:13px;color:var(--soft);text-decoration:none">Scanner</a></div>
+    <div id="jt-rec"><label class="field"><input id="jq" placeholder="Chercher une recette…" autocomplete="off" aria-label="Chercher"></label>
+      <div id="jlist" style="max-height:50vh;overflow:auto"></div></div>
+    <form id="jt-free" hidden novalidate>
+      <label class="field"><span>Aliment</span><input name="name" maxlength="120" placeholder="Banane, shaker de whey…" autocomplete="off"></label>
+      <div class="jgrid">
+        <label class="field"><span>Calories (kcal)</span><input name="kcal" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Protéines (g)</span><input name="protein_g" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Glucides (g)</span><input name="carbs_g" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Lipides (g)</span><input name="fat_g" inputmode="decimal" autocomplete="off"></label></div>
+      <p class="err-text" id="jerr"></p>
+      <div class="actions"><button class="btn">Ajouter au journal</button></div></form>`);
+  const list = q => el.querySelector("#jlist").innerHTML = recipes
+    .filter(r => normName(r.data.title).includes(normName(q))).slice(0, 40)
+    .map(r => `<button class="check-row" style="width:100%;text-align:left" data-jr="${r.id}"><span style="flex:1">${esc(r.data.title)}</span>
+      <span class="meta">${nf(pp(r).kcal)} kcal · ${Math.round(pp(r).protein_g)} g prot.</span></button>`).join("")
+    || `<p class="meta">Aucune recette avec des valeurs nutritionnelles.</p>`;
+  list("");
+  el.querySelector("#jq").oninput = e => list(e.target.value);
+  el.querySelector("#jlist").onclick = e => {
+    const b = e.target.closest("[data-jr]");
+    if (b) { el.remove(); eatRecipeSheet(recipes.find(r => r.id === b.dataset.jr), day); }
+  };
+  el.querySelectorAll("[data-jt]").forEach(b => b.onclick = () => {
+    el.querySelectorAll("[data-jt]").forEach(x => x.classList.toggle("on", x === b));
+    el.querySelector("#jt-rec").hidden = b.dataset.jt !== "rec";
+    el.querySelector("#jt-free").hidden = b.dataset.jt !== "free";
+  });
+  el.querySelector("#j-scan").onclick = () => el.remove();
+  el.querySelector("#jt-free").onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const num = k => Number(String(f[k] || "").replace(",", ".")) || 0;
+    if (!f.name.trim() || !num("kcal")) return el.querySelector("#jerr").textContent = "Indique au moins le nom et les calories.";
+    el.remove();
+    addJournal({ name: f.name.trim(), kcal: num("kcal"), protein_g: num("protein_g"), carbs_g: num("carbs_g"), fat_g: num("fat_g") }, day);
+  };
+}
+function profileSheet(j) {
+  const p = j.profile || { sex: "h", goal: "seche", pace: "standard", protein_per_kg: 2, activity: "moyenne" };
+  const opt = (name, cur, o) => `<select name="${name}">${Object.entries(o).map(([v, l]) =>
+    `<option value="${v}"${String(cur) === v ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+  const el = openSheet(`<h3>Mon profil</h3>
+    <form id="pf" novalidate><div class="jgrid">
+      <label class="field"><span>Sexe</span>${opt("sex", p.sex, { h: "Homme", f: "Femme" })}</label>
+      <label class="field"><span>Âge</span><input name="age" type="number" inputmode="numeric" min="14" max="100" value="${p.age ?? ""}"></label>
+      <label class="field"><span>Taille (cm)</span><input name="height_cm" type="number" inputmode="numeric" min="120" max="230" value="${p.height_cm ?? ""}"></label>
+      <label class="field"><span>Poids (kg)</span><input name="weight_kg" inputmode="decimal" autocomplete="off" value="${latestWeight(j) ? kg1(latestWeight(j)) : ""}"></label></div>
+      <label class="field"><span>Objectif</span>${opt("goal", p.goal, { seche: "Sèche (perdre du gras)", maintien: "Maintien", masse: "Prise de masse (+10 %)" })}</label>
+      <label class="field"><span>Rythme de la sèche</span>${opt("pace", p.pace, PACE_LABEL)}</label>
+      <label class="field"><span>Protéines par kg de poids (sèche : 1,8 à 2,4)</span><input name="protein_per_kg" inputmode="decimal" autocomplete="off" value="${String(p.protein_per_kg).replace(".", ",")}"></label>
+      <label class="field"><span>Activité habituelle (utilisée si l'app Santé n'envoie rien)</span>${opt("activity", p.activity,
+        { faible: "Faible (peu de sport, assis)", moyenne: "Moyenne (3-4 séances par semaine)", elevee: "Élevée (sport presque tous les jours)" })}</label>
+      <p class="err-text" id="perr"></p>
+      <div class="actions"><button class="btn">Enregistrer</button></div></form>`);
+  el.querySelector("#pf").onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)), num = k => Number(String(f[k]).replace(",", "."));
+    const profile = { sex: f.sex, age: num("age"), height_cm: num("height_cm"), weight_kg: num("weight_kg") || null,
+      goal: f.goal, pace: f.pace, protein_per_kg: num("protein_per_kg") || 2, activity: f.activity };
+    if (!(profile.age >= 14 && profile.age <= 100) || !(profile.height_cm >= 120 && profile.height_cm <= 230)
+        || !(profile.weight_kg >= 30 && profile.weight_kg <= 250) || !(profile.protein_per_kg >= 1.2 && profile.protein_per_kg <= 3))
+      return el.querySelector("#perr").textContent = "Vérifie l'âge, la taille, le poids et les protéines.";
+    el.remove();
+    const ops = [{ kind: "profile", profile }];
+    // Poids saisi différent de la dernière pesée : enregistré comme pesée du jour
+    if (Math.abs(profile.weight_kg - (latestWeight(j) || 0)) >= 0.05) ops.push({ kind: "weight", date: isoToday(), kg: profile.weight_kg });
+    queueJournal(ops);
+  };
+}
+
+// Carte de l'accueil
+function journalCard() {
+  const j = readJournal(), t = targets(j);
+  if (!j.profile) return `<a class="today setup" href="#/journal"><div class="eyebrow">Journal</div>
+    <div class="today-main">Fixe ton objectif de sèche</div>
+    <div class="meta">Calcule tes besoins en calories et en protéines, puis note ce que tu manges. →</div></a>`;
+  if (!t) return "";
+  const s = dayTotals(j, isoToday()), left = t.kcal - s.kcal;
+  return `<a class="today" href="#/journal"><div class="eyebrow">Journal · ${GOAL_LABEL[j.profile.goal]}</div>
+    <div class="today-main">${left >= 0 ? `Reste <b class="accent">${nf(left)}</b> kcal` : `<b class="danger">${nf(-left)}</b> kcal au-dessus`}</div>
+    ${bar(s.kcal, t.kcal, "var(--accent)")}
+    <div class="today-stats" style="margin-top:10px"><span><b>${nf(s.kcal)}</b>/ ${nf(t.kcal)} kcal</span>
+      <span><b>${Math.round(s.protein)}</b>/ ${t.protein} g prot.</span></div></a>`;
+}
+
+async function journalPage() {
+  const token = ++navToken;
+  scrollTo(0, 0);
+  let state = renderJournal(readJournal());
+  const fresh = await getJSON("/api/journal");
+  if (token !== navToken) return;
+  if (fresh) ls.set(JSTORE, JSON.stringify(applyJournalOps(fresh, readJOps())));
+  if (JSON.stringify([readJournal(), offline, journalDay]) !== state) renderJournal(readJournal());
+}
+let journalDay = null;  // jour affiché (null : aujourd'hui)
+function renderJournal(j) {
+  const day = journalDay || isoToday(), isToday = day === isoToday();
+  const head = `<div class="top"><button class="icon-btn" id="back" aria-label="Retour">${ICONS.back}</button></div>
+    <div class="eyebrow">Suivi</div><h1 class="page-title">Mon <em>journal</em></h1>${offlineBanner()}`;
+  if (!j.profile) {
+    $view.innerHTML = `${head}<p class="summary">Pour calculer ton objectif, il me faut ton sexe, ton âge, ta taille et ton poids.
+      Tes calories actives de l'app Santé sont ensuite ajoutées chaque jour.</p>
+      <button class="btn" id="jprof">Remplir mon profil</button>`;
+    bindBack("#/");
+    document.getElementById("jprof").onclick = () => profileSheet(j);
+    return JSON.stringify([j, offline, journalDay]);
+  }
+  const t = targets(j, day), s = dayTotals(j, day), left = t ? t.kcal - s.kcal : 0;
+  const entries = (j.entries || []).filter(e => e.date === day);
+  const byMeal = MEALS.map((m, k) => [m, entries.filter(e => mealOf(e) === k)]).filter(([, es]) => es.length);
+  const tr = weightTrend(j, j.profile.goal);
+  const ws = (j.weights || []).filter(w => w.date > addDays(isoToday(), -28));
+  const todayW = (j.weights || []).find(w => w.date === isoToday());
+  const week = Array.from({ length: 7 }, (_, k) => addDays(isoToday(), -k)).map(d => ({ d, s: dayTotals(j, d), t: targets(j, d) }));
+  // Courbe du poids sur 4 semaines
+  let spark = "";
+  if (ws.length >= 2) {
+    const lo = Math.min(...ws.map(w => w.kg)) - 0.3, hi = Math.max(...ws.map(w => w.kg)) + 0.3;
+    const x = w => (28 - (new Date(isoToday()) - new Date(w.date)) / 864e5) / 28 * 300, y = w => 60 - (w.kg - lo) / (hi - lo) * 56 - 2;
+    spark = `<svg viewBox="0 0 300 60" class="jspark" aria-hidden="true"><polyline fill="none" stroke="var(--accent)" stroke-width="2"
+      stroke-linejoin="round" stroke-linecap="round" points="${ws.map(w => `${x(w).toFixed(1)},${y(w).toFixed(1)}`).join(" ")}"/>
+      ${ws.map(w => `<circle cx="${x(w).toFixed(1)}" cy="${y(w).toFixed(1)}" r="2.5" fill="var(--accent)"/>`).join("")}</svg>`;
+  }
+  $view.innerHTML = `${head}
+    <div class="jday"><button class="icon-btn" id="jprev" aria-label="Jour précédent">‹</button>
+      <b>${isToday ? "Aujourd'hui" : new Date(day + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</b>
+      <button class="icon-btn" id="jnext" aria-label="Jour suivant" ${isToday ? "disabled" : ""}>›</button></div>
+    ${t ? `<div class="today jsum">
+      <div class="eyebrow">${GOAL_LABEL[j.profile.goal]} · objectif ${nf(t.kcal)} kcal</div>
+      <div class="today-main">${left >= 0 ? `Reste <b class="accent">${nf(left)}</b> kcal` : `<b class="danger">${nf(-left)}</b> kcal au-dessus de l'objectif`}</div>
+      ${bar(s.kcal, t.kcal, "var(--accent)")}
+      <div class="jmacros">
+        <div><span>Protéines</span><b>${Math.round(s.protein)} / ${t.protein} g</b>${bar(s.protein, t.protein, "var(--accent)")}</div>
+        <div><span>Glucides</span><b>${Math.round(s.carbs)} / ${t.carbs} g</b>${bar(s.carbs, t.carbs, "var(--carb)")}</div>
+        <div><span>Lipides</span><b>${Math.round(s.fat)} / ${t.fat} g</b>${bar(s.fat, t.fat, "var(--fat)")}</div></div>
+      <details class="jwhy"><summary>Comment est calculé cet objectif ?</summary>
+        <p>Métabolisme de base : <b>${nf(t.bmr)} kcal</b> (formule de Mifflin-St Jeor : ${kg1(t.weight)} kg, ${j.profile.height_cm} cm, ${j.profile.age} ans).</p>
+        <p>Dépense du jour : <b>${nf(t.tdee)} kcal</b> = ${t.active != null ? `base × 1,2 + ${nf(t.active)} kcal (${esc(t.source)})`
+          : `base × ${String(ACTIVITY[j.profile.activity]).replace(".", ",")} (activité ${esc(j.profile.activity)} : l'app Santé n'a rien envoyé récemment)`}.</p>
+        <p>${j.profile.goal === "seche" ? `Sèche ${PACE_LABEL[j.profile.pace]} : <b>${nf(t.kcal)} kcal</b>${t.floored ? " (relevé au métabolisme de base : ne descends pas en dessous)" : ""}.`
+          : j.profile.goal === "masse" ? `Prise de masse (+10 %) : <b>${nf(t.kcal)} kcal</b>.` : `Maintien : <b>${nf(t.kcal)} kcal</b>.`}</p>
+        <p>Protéines : ${String(j.profile.protein_per_kg).replace(".", ",")} g × ${kg1(t.weight)} kg = <b>${t.protein} g</b>, pour garder le muscle.
+          Lipides : au moins 0,8 g/kg et 25 % des calories. Glucides : le reste.</p>
+        <p class="meta">Ce sont des estimations : c'est l'évolution de ton poids sur 2-3 semaines qui dit s'il faut ajuster.</p></details>
+    </div>` : ""}
+    <button class="btn cook-cta" id="jadd" style="margin-bottom:20px">${ICONS.plus} Ajouter ce que j'ai mangé</button>
+    ${byMeal.length ? byMeal.map(([m, es]) => `<div class="rule eyebrow">${m} · ${nf(es.reduce((a, e) => a + e.kcal, 0))} kcal</div>
+      <ul class="shop">${es.map(e => `<li style="grid-template-columns:minmax(0,1fr) auto">
+        <div><div class="nm">${e.recipe_id ? `<a href="#/r/${esc(e.recipe_id)}" style="color:inherit">${esc(e.name)}</a>` : esc(e.name)}</div>
+          <div class="src">${[e.portions && `${fmtQty(e.portions)} portion${e.portions > 1 ? "s" : ""}`, e.grams && `${nf(e.grams)} g`,
+            `${nf(e.kcal)} kcal`, `${Math.round(e.protein_g)} g prot.`].filter(Boolean).join(" · ")}</div></div>
+        <button class="del-row" data-jdel="${esc(e.id)}" aria-label="Retirer ${esc(e.name)}">${ICONS.close}</button></li>`).join("")}</ul>`).join("")
+      : `<p class="meta" style="margin:0 0 22px">Rien de noté ${isToday ? "aujourd'hui" : "ce jour-là"}. Depuis une recette, touche aussi « J'ai mangé ça ».</p>`}
+    ${isToday ? `<div class="sec-title"><h3>Poids</h3></div>
+    <form class="shop-add" id="jw"><input name="kg" inputmode="decimal" autocomplete="off"
+        placeholder="${todayW ? `${kg1(todayW.kg)} kg aujourd'hui` : "Ta pesée du matin (kg)"}" aria-label="Poids du jour">
+      <button class="btn">${todayW ? "Modifier" : "Noter"}</button></form>
+    ${spark}
+    <p class="meta" style="margin:6px 0 22px">${tr ? `Moyenne sur 7 jours : <b>${kg1(tr.now)} kg</b> (${tr.delta <= 0 ? "−" : "+"}${kg1(Math.abs(tr.delta))} kg
+      en une semaine, ${tr.pct <= 0 ? "−" : "+"}${kg1(Math.abs(tr.pct))} %). ${esc(tr.msg)}`
+      : "Pèse-toi 3 ou 4 fois par semaine, le matin à jeun : la tendance apparaît après 2 semaines."}</p>
+    <div class="sec-title"><h3>7 derniers jours</h3></div>
+    <table class="nt">${week.map(({ d, s: x, t: y }) => `<tr><td>${d === isoToday() ? "Aujourd'hui"
+      : new Date(d + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}</td>
+      <td class="v">${x.kcal ? `${nf(x.kcal)}${y ? ` / ${nf(y.kcal)}` : ""} kcal` : "–"}</td>
+      <td class="v">${x.kcal ? `${Math.round(x.protein)} g prot.` : ""}</td></tr>`).join("")}</table>` : ""}
+    <p class="fine">Profil : ${j.profile.sex === "h" ? "homme" : "femme"}, ${j.profile.age} ans, ${j.profile.height_cm} cm ·
+      ${GOAL_LABEL[j.profile.goal]}${j.profile.goal === "seche" ? ` ${PACE_LABEL[j.profile.pace]}` : ""}.
+      <button class="link-btn" id="jprof">Modifier mon profil</button></p>`;
+  bindBack("#/");
+  document.getElementById("jprof").onclick = () => profileSheet(j);
+  document.getElementById("jadd").onclick = () => journalAddSheet(day);
+  document.getElementById("jprev").onclick = () => { journalDay = addDays(day, -1); renderJournal(readJournal()); };
+  document.getElementById("jnext").onclick = () => {
+    journalDay = addDays(day, 1) >= isoToday() ? null : addDays(day, 1); renderJournal(readJournal()); };
+  $view.querySelectorAll("[data-jdel]").forEach(b => b.onclick = () => queueJournal([{ kind: "del", id: b.dataset.jdel }]));
+  const jw = document.getElementById("jw");
+  if (jw) jw.onsubmit = e => {
+    e.preventDefault();
+    const kg = Number(String(e.target.kg.value).replace(",", "."));
+    if (!(kg >= 30 && kg <= 250)) return toast("Indique ton poids en kg, par exemple 78,4.");
+    queueJournal([{ kind: "weight", date: isoToday(), kg }]);
+    toast("Pesée notée");
+  };
+  return JSON.stringify([j, offline, journalDay]);
+}
+
 /* ---------- Liste de courses (gardée sur le Mac, copie locale et cochages hors ligne) ---------- */
 const SSTORE = "shopping-cache", SOPS = "shopping-ops";
 const readShop = () => { try { return JSON.parse(ls.get(SSTORE)) || []; } catch { return []; } };
@@ -1882,6 +2255,7 @@ function renderProduct(p) {
     <div class="actions">
       ${offline ? "" : `<button class="btn${p.saved ? " ghost" : ""}" id="psave">${p.saved ? "Retirer de mes produits" : "Ajouter à mes produits"}</button>`}
       <a class="btn ghost" href="#/scan" style="text-decoration:none">Scanner un autre</a></div>
+    ${p.per_100g?.kcal != null ? `<button class="btn ghost cook-cta" id="pate" style="margin-top:10px">${ICONS.notebook} J'ai mangé ça</button>` : ""}
     <p class="fine">Valeurs de l'étiquette d'après Open Food Facts, base collaborative : vérifie sur l'emballage en cas de doute.
       Code ${esc(p.code)} · <a href="${esc(p.source_url)}" target="_blank" rel="noopener">voir la fiche</a>.</p></div>`;
   bindBack(readShop().some(i => !i.checked) ? "#/courses" : "#/produits");
@@ -1894,6 +2268,8 @@ function renderProduct(p) {
         <span class="meta" style="margin-left:auto">${esc(g.sources.join(" · "))}</span></button>`).join("")}</div>`);
     el.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { el.remove(); linkProduct(p, b.dataset.pick); });
   };
+  const pate = document.getElementById("pate");
+  if (pate) pate.onclick = () => eatProductSheet(p);
   const save = document.getElementById("psave");
   if (save) save.onclick = async () => {
     try {
@@ -2103,7 +2479,7 @@ function route() {
     em = h.match(/^#\/e\/(\w+)/);
   activeTab();
   (em ? editPage(em[1]) : m ? detail(m[1]) : fm ? folderPage(fm[1]) : pm ? productPage(pm[1]) : h === "#/scan" ? scanPage()
-    : h === "#/dossiers" ? foldersPage() : h === "#/courses" ? coursesPage() : h === "#/produits" ? productsPage() : h === "#/sante" ? healthPage() : home()).catch(e => $view.innerHTML = `<div class="center"><h2>Oups</h2><p class="meta">${esc(e.message)}</p></div>`);
+    : h === "#/dossiers" ? foldersPage() : h === "#/courses" ? coursesPage() : h === "#/produits" ? productsPage() : h === "#/sante" ? healthPage() : h === "#/journal" ? journalPage() : home()).catch(e => $view.innerHTML = `<div class="center"><h2>Oups</h2><p class="meta">${esc(e.message)}</p></div>`);
 }
 // Raccourci de partage ouvert alors que le Mac est injoignable : le service worker a servi
 // l'appli à la place de /share ; on garde le lien pour l'envoyer plus tard.

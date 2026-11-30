@@ -13,6 +13,7 @@ import traceback
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -229,6 +230,76 @@ def ask_nutrition(rid: str, req: Question) -> dict:
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         raise HTTPException(500, _friendly(e))
+
+
+# ---------- Journal alimentaire et objectif (sèche) ----------
+# Les objectifs (calories, protéines…) sont calculés par l'appli à partir du profil, des pesées et
+# de l'activité Santé : le serveur ne fait que garder les données.
+
+DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class Profile(BaseModel):
+    sex: Literal["h", "f"]
+    age: int = Field(ge=14, le=100)
+    height_cm: float = Field(ge=120, le=230)
+    weight_kg: float | None = Field(default=None, ge=30, le=250)  # si aucune pesée
+    goal: Literal["seche", "maintien", "masse"] = "seche"
+    pace: Literal["douce", "standard", "rapide"] = "standard"
+    protein_per_kg: float = Field(default=2.0, ge=1.2, le=3.0)
+    activity: Literal["faible", "moyenne", "elevee"] = "moyenne"  # quand Santé n'envoie rien
+
+
+class JournalEntry(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{10}$")
+    date: str = Field(pattern=DATE)
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["recette", "produit", "libre"] = "libre"
+    recipe_id: str | None = None
+    product_code: str | None = None
+    portions: float | None = Field(default=None, gt=0, le=20)
+    grams: float | None = Field(default=None, gt=0, le=5000)
+    kcal: float = Field(ge=0, le=10000)
+    protein_g: float = Field(default=0, ge=0, le=1000)
+    carbs_g: float = Field(default=0, ge=0, le=2000)
+    fat_g: float = Field(default=0, ge=0, le=1000)
+    created_at: float | None = None
+
+
+class Weight(BaseModel):
+    date: str = Field(pattern=DATE)
+    kg: float | None = Field(default=None, ge=30, le=250)  # None : supprimer la pesée du jour
+
+
+@app.get("/api/journal")
+def journal(days: int = 35) -> dict:
+    since = (dt.date.today() - dt.timedelta(days=min(max(days, 1), 400))).isoformat()
+    return {"profile": db.get_setting("profile"), "entries": db.journal_since(since),
+            "weights": db.weights_since(since), "health": db.health_since(since)}
+
+
+@app.put("/api/journal/profile")
+def journal_profile(req: Profile) -> dict:
+    db.set_setting("profile", req.model_dump())
+    return journal()
+
+
+@app.post("/api/journal/entries")
+def journal_add(req: JournalEntry) -> dict:
+    db.add_journal_entry(req.model_dump())
+    return {"ok": True}
+
+
+@app.delete("/api/journal/entries/{eid}")
+def journal_delete(eid: str) -> dict:
+    db.delete_journal_entry(eid)
+    return {"ok": True}
+
+
+@app.put("/api/journal/weights")
+def journal_weight(req: Weight) -> dict:
+    db.set_weight(req.date, req.kg)
+    return {"ok": True}
 
 
 class FolderIds(BaseModel):
