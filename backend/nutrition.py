@@ -1,8 +1,9 @@
 """Valeurs nutritionnelles d'une recette et rangement automatique dans les dossiers.
 
-Claude estime le poids et les nutriments de chaque ingrédient ; les totaux, les valeurs par
-portion / pour 100 g, la répartition des macros et les repères sportifs sont calculés ici,
-de façon déterministe.
+Claude estime le poids de chaque ingrédient et l'associe à un aliment de la table Ciqual (Anses) :
+les nutriments viennent de la table. Son estimation des nutriments ne sert que pour un aliment ou
+une valeur absents de la table. Les totaux, les valeurs par portion / pour 100 g, la répartition
+des macros et les repères sportifs sont calculés ici, de façon déterministe.
 """
 
 from __future__ import annotations
@@ -10,14 +11,17 @@ from __future__ import annotations
 import json
 import re
 import time
+import traceback
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from . import ciqual
 from .ai import structured
 
 # À incrémenter quand la méthode de calcul change : les recettes sont alors recalculées
-VERSION = 2
+# (2 : estimation de Claude seule ; 3 : table Ciqual)
+VERSION = 3
 
 # Clés des nutriments, dans l'ordre d'affichage
 NUTRIENTS = [
@@ -92,6 +96,23 @@ class IngredientNutrition(BaseModel):
     vitamin_b12_ug: float
 
 
+class Computed(IngredientNutrition):
+    """Ingrédient avec l'origine de ses valeurs (champs jamais demandés à Claude)."""
+    ciqual: dict | None = None    # aliment de la table : {code, name, missing}
+    estimate: dict | None = None  # nutriments estimés par Claude, avant la table
+    product: dict | None = None   # produit scanné
+    ai: dict | None = None        # macronutriments avant l'étiquette du produit
+
+
+class FoodChoice(BaseModel):
+    index: int = Field(description="Numéro de l'ingrédient")
+    code: str = Field(description="Code Ciqual de l'aliment, chaîne vide si aucun ne convient")
+
+
+class FoodChoices(BaseModel):
+    choices: list[FoodChoice]
+
+
 class NutritionAnalysis(BaseModel):
     servings: int = Field(description="Nombre de portions")
     cooked_weight_g: float = Field(description="Poids total estimé du plat fini, en grammes")
@@ -107,19 +128,44 @@ class FolderMatch(BaseModel):
     recipe_ids: list[str] = Field(description="Ids des recettes qui ont leur place dans le dossier")
 
 
+MATCH_SYSTEM = """Tu associes chaque ingrédient d'une recette à un aliment de la table de \
+composition Ciqual (Anses), dont on te donne la liste « code nom ». Les nutriments seront calculés \
+avec le poids indiqué (grams) × les valeurs de l'aliment choisi.
+
+Règles :
+- Choisis l'aliment dont l'état correspond au poids indiqué : en général cru / sec, car la recette \
+donne le poids avant cuisson. Prends « cuit » ou « en conserve, égoutté » seulement si l'ingrédient \
+est pesé ainsi.
+- Respecte ce qui change les macros : % de matière grasse, avec ou sans peau, allégé, sucré ou non, \
+au naturel ou à l'huile. kcal_100g_estimé aide à repérer une erreur, sans être une référence.
+- Produit allégé, pauvre en glucides, protéiné ou à la grecque : seulement un aliment de la table \
+qui a la même particularité. La version ordinaire ne convient pas : code vide.
+- Viande hachée « maigre » ou « extra-maigre » : 5 % de matière grasse.
+- Mélange en une seule ligne (« sel et poivre », « sel, poivre et huile ») : code vide, sinon une \
+partie du mélange, comme le sel, disparaît du calcul.
+- Un vinaigre n'est pas une crème de vinaigre, une charcuterie grasse n'est pas une charcuterie maigre.
+- Sans précision, prends la version la plus courante, de préférence « (aliment moyen) » si elle existe.
+- Même aliment sous un autre nom : oui. Aliment seulement ressemblant dont les macros diffèrent \
+nettement, ou préparation absente de la table : code vide, l'estimation sera gardée. Ne force jamais.
+- Réponds pour chaque ingrédient, une seule fois."""
+
+
 def _r(x: float, nd: int = 1) -> float:
     return round(x, nd)
 
 
-def _block(ings: list[IngredientNutrition], servings: int, cooked_weight_g: float) -> dict:
+def _block(ings: list[Computed], servings: int, cooked_weight_g: float) -> dict:
     """Totaux, valeurs par portion et pour 100 g, macros et repères sportifs d'un ensemble d'ingrédients."""
     total = {k: sum(getattr(i, k) for i in ings) for k in NUTRIENTS}
 
-    # Garde-fou : l'énergie doit correspondre aux macronutriments (facteurs d'Atwater)
-    atwater = 4 * total["protein_g"] + 4 * total["carbs_g"] + 9 * total["fat_g"] + 2 * total["fiber_g"]
-    kcal_adjusted = atwater > 0 and abs(total["kcal"] - atwater) / atwater > 0.15
+    # Garde-fou : l'énergie estimée doit correspondre aux macronutriments (facteurs d'Atwater).
+    # Les valeurs de la table sont mesurées (elles comptent aussi l'alcool) : on n'y touche pas.
+    guessed = [i for i in ings if not i.ciqual]
+    atwater = sum(_atwater(i.model_dump()) for i in guessed)
+    kcal = sum(i.kcal for i in guessed)
+    kcal_adjusted = atwater > 0 and abs(kcal - atwater) / atwater > 0.15
     if kcal_adjusted:
-        total["kcal"] = atwater
+        total["kcal"] += atwater - kcal
 
     portion = {k: v / servings for k, v in total.items()}
     per_100g = {k: v * 100 / cooked_weight_g for k, v in total.items()} if cooked_weight_g > 0 else None
@@ -164,24 +210,106 @@ def _block(ings: list[IngredientNutrition], servings: int, cooked_weight_g: floa
     }
 
 
-def summarize(a: NutritionAnalysis, recipe_servings: int | None) -> dict:
+def _atwater(v: dict) -> float:
+    return 4 * v["protein_g"] + 4 * v["carbs_g"] + 9 * v["fat_g"] + 2 * v["fiber_g"]
+
+
+def _with_ciqual(ing: dict, code: str) -> dict:
+    """Ingrédient avec les valeurs de l'aliment `code` pour son poids. Une valeur inconnue de la
+    table garde l'estimation de Claude et est notée dans `missing`."""
+    estimate = ing.get("estimate") or {k: ing[k] for k in NUTRIENTS}
+    out = {**ing, **estimate}
+    out.pop("ciqual", None)
+    out.pop("estimate", None)
+    food = ciqual.foods().get(code)
+    if not food:
+        return out
+    missing = [k for k in NUTRIENTS if food["per_100g"].get(k) is None]
+    for k in NUTRIENTS:
+        if k not in missing:
+            out[k] = food["per_100g"][k] * ing["grams"] / 100
+    if "kcal" in missing:
+        out["kcal"] = _atwater(out)
+    out["sugars_g"] = min(out["sugars_g"], out["carbs_g"])
+    out["saturated_fat_g"] = min(out["saturated_fat_g"], out["fat_g"])
+    return {**out, "estimate": estimate, "ciqual": {"code": code, "name": food["name"], "missing": missing}}
+
+
+# Produit à teneur modifiée : l'aliment ordinaire de la table donnerait trop de calories
+LIGHT = re.compile(r"all[ée]g|light|basses? calories|(pauvre|r[ée]duit|faible)s? en|low.?carb|prot[ée]in[ée]", re.I)
+LIGHT_FOOD = re.compile(r"all[ée]g|l[ée]g[èe]r|r[ée]duit|light|[ée]cr[ée]m|pauvre|prot[ée]in|\b0 ?%|<", re.I)
+
+
+def _plausible(ing: dict, code: str) -> bool:
+    """Écarte un aliment sûrement différent de l'ingrédient : protéines sans rapport avec
+    l'estimation (guanciale / pancetta), produit allégé associé à sa version ordinaire, ou assaisonnement salé associé à des épices sans sel."""
+    food = ciqual.foods().get(code)
+    if not food or not ing["grams"]:
+        return bool(food)
+    if LIGHT.search(ing["ingredient"]) and not LIGHT_FOOD.search(food["name"]):
+        return False
+    est = {k: ing[k] * 100 / ing["grams"] for k in ("protein_g", "salt_g")}
+    protein, salt = food["per_100g"]["protein_g"], food["per_100g"]["salt_g"]
+    if protein is not None:
+        low, high = sorted((protein, est["protein_g"]))
+        if high - low > 10 and high > 2 * low:
+            return False
+    return not (est["salt_g"] > 5 and salt is not None and salt < est["salt_g"] / 2)
+
+
+def match_foods(ings: list[dict], recipe: dict) -> list[dict]:
+    """Associe les ingrédients à la table Ciqual et remplace leurs nutriments estimés."""
+    if not ings:
+        return []
+    payload = {
+        "recette": recipe.get("title"),
+        "ingrédients_de_la_recette": [{k: i.get(k) for k in ("name", "quantity", "unit", "note") if i.get(k)}
+                                      for i in recipe.get("ingredients", [])],
+        "à_associer": [{"index": k, "ingrédient": i["ingredient"], "grams": i["grams"],
+                        "kcal_100g_estimé": round(i["kcal"] * 100 / i["grams"]) if i["grams"] else None}
+                       for k, i in enumerate(ings)],
+    }
+    content = [{"type": "text", "text": "Table Ciqual :\n" + ciqual.catalog()},
+               {"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
+    m = structured(MATCH_SYSTEM, content, FoodChoices, effort="medium", model="sonnet")
+    codes = {c.index: c.code.strip() for c in m.choices}
+    return [_with_ciqual(i, code if _plausible(i, code := codes.get(k, "")) else "") for k, i in enumerate(ings)]
+
+
+def upgrade(summary: dict, recipe: dict) -> dict:
+    """Passe à la table Ciqual un calcul fait avec l'estimation seule : les poids, portions et notes
+    sont gardés. Les étiquettes de produits sont à réappliquer ensuite (apply_products)."""
+    ings = []
+    for i in summary["ingredients"]:
+        i = {**i, **(i.get("ai") or {})}
+        i.pop("ai", None)
+        i.pop("product", None)
+        ings.append(i)
+    return summarize({**summary, "ingredients": match_foods(ings, recipe)}, recipe.get("servings"))
+
+
+def summarize(a: dict, recipe_servings: int | None, version: int = VERSION) -> dict:
     """Résumé complet (avec les éléments facultatifs) et variante sans eux s'il y en a."""
-    servings = max(1, recipe_servings or a.servings or 1)
-    summary = _block(a.ingredients, servings, a.cooked_weight_g)
-    core = [i for i in a.ingredients if not i.optional]
+    ings = [Computed(**i) for i in a["ingredients"]]
+    cooked = a["cooked_weight_g"] or 0
+    servings = max(1, recipe_servings or a["servings"] or 1)
+    summary = _block(ings, servings, cooked)
+    core = [i for i in ings if not i.optional]
     without = None
-    if len(core) < len(a.ingredients) and core:
+    if len(core) < len(ings) and core:
         # Poids du plat sans les options : au prorata des poids crus
-        all_g = sum(i.grams for i in a.ingredients) or 1
-        without = _block(core, servings, a.cooked_weight_g * sum(i.grams for i in core) / all_g)
+        all_g = sum(i.grams for i in ings) or 1
+        without = _block(core, servings, cooked * sum(i.grams for i in core) / all_g)
     return {
         **summary,
-        "version": VERSION,
+        "version": version,
         "servings": servings,
         "without_optional": without,
-        "ingredients": [i.model_dump() for i in a.ingredients],
-        "confidence": a.confidence,
-        "notes": a.notes,
+        "ingredients": [i.model_dump(exclude_none=True) for i in ings],
+        "ciqual_count": sum(1 for i in ings if i.ciqual),
+        "source": ciqual.SOURCE,
+        "confidence": a["confidence"],
+        "notes": a["notes"],
         "reference_intakes": REFERENCE_INTAKES,
         "computed_at": time.time(),
     }
@@ -196,7 +324,13 @@ def analyze(recipe: dict, folders: list[dict]) -> tuple[dict, list[str]]:
     }
     a = structured(SYSTEM, json.dumps(payload, ensure_ascii=False), NutritionAnalysis, effort="high")
     valid = {f["id"] for f in folders}
-    return summarize(a, recipe.get("servings")), [fid for fid in a.folder_ids if fid in valid]
+    data, version = a.model_dump(), VERSION
+    try:
+        data["ingredients"] = match_foods(data["ingredients"], recipe)
+    except Exception:  # noqa: BLE001 - on garde l'estimation ; version 2 = nouvel essai au prochain démarrage
+        traceback.print_exc()
+        version = 2
+    return summarize(data, recipe.get("servings"), version), [fid for fid in a.folder_ids if fid in valid]
 
 
 def _brief(r: dict) -> dict:
@@ -249,10 +383,10 @@ def _match_index(recipe_ing: dict, analysis: list[dict]) -> int | None:
 
 def apply_products(summary: dict, recipe: dict, links: dict[int, dict]) -> dict:
     """Recalcule le résumé en remplaçant, pour les ingrédients reliés à un produit scanné, les
-    macronutriments estimés par ceux de l'étiquette (pour le même poids). Les micronutriments,
-    absents des étiquettes, restent estimés. Sans appel à l'IA."""
+    macronutriments par ceux de l'étiquette (pour le même poids). Les micronutriments, absents
+    des étiquettes, restent ceux de la table ou de l'estimation. Sans appel à l'IA."""
     ings = [dict(i) for i in summary["ingredients"]]
-    for i in ings:  # on repart des valeurs estimées (un produit a pu être changé ou retiré)
+    for i in ings:  # on repart des valeurs d'avant l'étiquette (un produit a pu être changé ou retiré)
         if "ai" in i:
             i.update(i.pop("ai"))
         i.pop("product", None)
@@ -269,14 +403,7 @@ def apply_products(summary: dict, recipe: dict, links: dict[int, dict]) -> dict:
             if per100.get(key) is not None:
                 ing[key] = per100[key] * ing["grams"] / 100
         ing["product"] = {"code": product["code"], "name": product["name"], "brand": product.get("brand", "")}
-    a = NutritionAnalysis(servings=summary["servings"], cooked_weight_g=summary["cooked_weight_g"] or 0,
-                          ingredients=[IngredientNutrition(**i) for i in ings], confidence=summary["confidence"],
-                          notes=summary["notes"], folder_ids=[])
-    new = summarize(a, recipe.get("servings"))
-    for out, src in zip(new["ingredients"], ings):  # summarize ne garde que les champs du schéma
-        for extra in ("ai", "product"):
-            if extra in src:
-                out[extra] = src[extra]
+    new = summarize({**summary, "ingredients": ings}, recipe.get("servings"), summary.get("version", 1))
     new["products_applied"] = sum(1 for i in ings if "product" in i)
     new["computed_at"] = summary.get("computed_at", new["computed_at"])
     return new

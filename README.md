@@ -27,8 +27,8 @@ légende + audio + images, puis demander à un LLM de structurer le tout.
 
 ## Valeurs nutritionnelles
 
-Après l'import, Claude estime le poids réellement consommé de chaque ingrédient et ses
-nutriments : énergie, protéines, glucides, sucres, lipides, saturés, fibres, sel, potassium,
+Après l'import, Claude estime le poids réellement consommé de chaque ingrédient et l'associe à un
+aliment de la **table Ciqual 2025 de l'Anses** (3 484 aliments), d'où viennent les nutriments : énergie, protéines, glucides, sucres, lipides, saturés, fibres, sel, potassium,
 magnésium, calcium, fer, zinc, vitamines C, D et B12. Le serveur calcule ensuite
 (`backend/nutrition.py`) :
 
@@ -39,10 +39,19 @@ magnésium, calcium, fer, zinc, vitamines C, D et B12. Le serveur calcule ensuit
   l'effort », « Avant l'effort » ;
 - les % des apports de référence d'un adulte (règlement UE 1169/2011).
 
-Garde-fou : si les calories ne correspondent pas aux macros (facteurs d'Atwater, ±15 %),
+Origine de chaque valeur, par priorité : étiquette du produit scanné, table Ciqual, puis estimation
+de Claude (aliment absent de la table, ou valeur inconnue de la table). Le détail par ingrédient
+indique laquelle a servi. Le code refuse une association douteuse : produit allégé relié à sa
+version ordinaire, protéines sans rapport, assaisonnement salé relié à des épices sans sel.
+Les poids restent des estimations quand la recette ne les donne pas.
+
+Garde-fou : si les calories estimées ne correspondent pas aux macros (facteurs d'Atwater, ±15 %),
 elles sont recalculées. Les éléments facultatifs (sauce optionnelle…) sont comptés, avec une
-bascule sur la fiche pour voir les valeurs sans eux. Ce sont des **estimations** : prévu
-ensuite, l'adossement à la table Ciqual de l'ANSES et aux produits Open Food Facts.
+bascule sur la fiche pour voir les valeurs sans eux.
+
+Source des données : Anses, *Table de composition nutritionnelle des aliments Ciqual 2025*
+(version du 3 novembre 2025), https://ciqual.anses.fr. `backend/ciqual_2025.json` en est un extrait,
+produit par `python -m backend.ciqual <fichier Excel de l'Anses>`.
 
 ## Dossiers
 
@@ -116,7 +125,7 @@ Les 10 dernières questions de chaque recette sont gardées sur l'appareil.
   recettes sont regroupés et additionnés. Cocher, ajouter, retirer et vider marchent hors ligne : appliqués tout de suite, envoyés au Mac dans l'ordre à son retour.
 - **Scan en magasin** : la fiche du produit scanné propose l'article de la liste qui correspond.
   L'article est coché et la recette d'origine est recalculée avec l'**étiquette** du produit
-  pour cet ingrédient (macros, sucres, fibres, sel ; les micronutriments restent estimés),
+  pour cet ingrédient (macros, sucres, fibres, sel ; les micronutriments restent ceux de Ciqual),
   sans appel à l'IA (`nutrition.apply_products`). Le lien est gardé : un recalcul ultérieur de la
   recette réapplique l'étiquette.
 - **Prix estimé** : chaque article affiche un prix moyen en supermarché (paquet entier, marque

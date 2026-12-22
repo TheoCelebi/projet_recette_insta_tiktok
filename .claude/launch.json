@@ -3,8 +3,10 @@
   "configurations": [
     {
       "name": "recettes",
-      "runtimeExecutable": ".venv/bin/uvicorn",
+      "runtimeExecutable": ".venv/bin/python",
       "runtimeArgs": [
+        "-m",
+        "uvicorn",
         "backend.app:app",
         "--host",
         "0.0.0.0",

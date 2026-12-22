@@ -134,6 +134,24 @@ def compute_nutrition(rid: str, assign_folders: bool = False) -> None:
         db.update(rid, nutrition_status="error", error=_friendly(e))
 
 
+def upgrade_nutrition(rid: str) -> None:
+    """Méthode de calcul changée : on met à jour les valeurs en gardant les poids déjà estimés.
+    En cas d'échec, les anciennes valeurs restent affichées (nouvel essai au prochain démarrage)."""
+    try:
+        r = db.get(rid)
+        if not r or not r["nutrition"]:
+            return
+        new = nutrition.upgrade(r["nutrition"], r["data"])
+        now = db.get(rid)
+        if not now or now["nutrition"] != r["nutrition"] or now["data"] != r["data"]:
+            return  # recette modifiée ou recalculée entre-temps
+        if links := db.ingredient_products(rid):
+            new = nutrition.apply_products(new, r["data"], links)
+        db.update(rid, nutrition=new)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
 def _fill_servings(rid: str) -> None:
     """Recette sans nombre de portions (non dit dans la vidéo) : on reprend celui estimé par le
     calcul nutritionnel, pour que ingrédients, nutrition et liste de courses parlent du même nombre."""
@@ -663,9 +681,11 @@ def _resume_work() -> None:
         elif (r["status"] == "done" and (r["data"] or {}).get("is_recipe")
               and r["nutrition_status"] != "error"
               and (r["nutrition"] is None or r["nutrition_status"] == "pending"
-                   or r["nutrition"].get("version", 1) < nutrition.VERSION)):
-            # Recettes sans valeurs nutritionnelles, calcul interrompu, ou méthode de calcul changée
+                   or r["nutrition"].get("version", 1) < 2)):
+            # Recettes sans valeurs nutritionnelles, calcul interrompu, ou calcul trop ancien
             pool.submit(compute_nutrition, r["id"])
+        elif r["status"] == "done" and (r["nutrition"] or {}).get("version", nutrition.VERSION) < nutrition.VERSION:
+            pool.submit(upgrade_nutrition, r["id"])
 
 
 def backup_loop() -> None:
