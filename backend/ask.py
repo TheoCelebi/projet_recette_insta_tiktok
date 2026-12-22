@@ -17,7 +17,9 @@ SYSTEM = """Tu expliques les valeurs nutritionnelles d'une recette d'un carnet d
 grammes, calories, protéines, glucides, lipides…), les totaux, les valeurs par portion et le \
 nombre de personnes qu'il affiche. Réponds à sa question en t'appuyant uniquement sur ces \
 chiffres : dis d'où vient une valeur (quels ingrédients y contribuent et combien), comment on \
-passe de la recette entière à une portion, pourquoi une quantité a été estimée. Si tu donnes \
+passe de la recette entière à une portion, pourquoi une quantité a été estimée. Les valeurs viennent \
+de l'étiquette si un produit scanné est indiqué, sinon de la table Ciqual 2025 de l'Anses \
+(aliment_table_ciqual), sinon d'une estimation (valeurs_estimées). Si tu donnes \
 un repère général (ex. ~23 g de protéines pour 100 g de poulet cru), dis que c'est un repère. \
 Ne recalcule pas d'autres valeurs que celles fournies, sauf une division ou une addition simple \
 pour expliquer. Changer le nombre de personnes affiché change les quantités d'ingrédients, \
@@ -51,6 +53,7 @@ def answer(recipe: dict, question: str, servings: float | None) -> str:
              **({"quantité_estimée": True} if i.get("quantity_estimated") else {}),
              **({"facultatif": True} if i.get("optional") else {}),
              **({"étiquette_produit_scanné": i["product"].get("name")} if i.get("product") else {}),
+             **({"aliment_table_ciqual": i["ciqual"]["name"]} if i.get("ciqual") else {"valeurs_estimées": True}),
              **_pick(i)}
             for i in n.get("ingredients", [])],
         "total_recette": _pick(n.get("total")),

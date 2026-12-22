@@ -1085,11 +1085,15 @@ function nutritionHtml(r, st) {
     <details class="by-ing" ${st.ingOpen ? "open" : ""}><summary>Détail par ingrédient (recette entière)</summary>
       <table class="nt"><tr><td class="meta">Ingrédient</td><td class="v meta">Poids</td><td class="v meta">Énergie</td><td class="v meta">Prot.</td></tr>
       ${ings.map(i => `<tr><td>${esc(i.ingredient)}${i.optional ? ` <span class="meta">(facultatif)</span>` : ""}${i.quantity_estimated ? ` <span class="meta">(quantité estimée)</span>` : ""}${
-        i.product ? `<br><a class="meta" style="color:var(--accent)" href="#/p/${esc(i.product.code)}">✓ étiquette : ${esc(i.product.name)}</a>` : ""}</td>
+        i.product ? `<br><a class="meta" style="color:var(--accent)" href="#/p/${esc(i.product.code)}">✓ étiquette : ${esc(i.product.name)}</a>`
+        : i.ciqual ? `<br><span class="meta">Ciqual : ${esc(i.ciqual.name)}</span>`
+        : n.ciqual_count != null ? `<br><span class="meta">valeurs estimées</span>` : ""}</td>
         <td class="v">${Math.round(i.grams)} g</td><td class="v">${Math.round(i.kcal)} kcal</td><td class="v">${fmtN(i.protein_g, "g")}</td></tr>`).join("")}</table>
     </details>
     ${askHtml(r, st)}
-    <p class="fine">${n.products_applied ? `${plural(n.products_applied, "ingrédient")} calculé${n.products_applied > 1 ? "s" : ""} avec l'étiquette de ton produit scanné (macros) ; le reste est estimé. ` : ""}Estimation calculée à partir des ingrédients (fiabilité ${esc(n.confidence)}). ${esc(n.notes)}
+    <p class="fine">${n.products_applied ? `${plural(n.products_applied, "ingrédient")} calculé${n.products_applied > 1 ? "s" : ""} avec l'étiquette de ton produit scanné (macros). ` : ""}${n.ciqual_count
+        ? `Valeurs de la table ${esc(n.source)} pour ${n.ciqual_count} ingrédient${n.ciqual_count > 1 ? "s" : ""} sur ${n.ingredients.length} ; poids estimés à partir de la recette`
+        : "Estimation calculée à partir des ingrédients"} (fiabilité ${esc(n.confidence)}). ${esc(n.notes)}
       Les % se rapportent aux apports de référence d'un adulte (2 000 kcal).
       ${offline ? "" : `<button class="link-btn" id="nutri-run">Recalculer</button>`}</p>
   </div>`;
