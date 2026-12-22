@@ -45,6 +45,10 @@
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { background: var(--paper); }
+  /* La page ne défile pas, seul #scroller défile : sur iPhone, un défilement laissé par le clavier
+     ne peut plus décaler la barre d'onglets */
+  html, body { height: 100%; overflow: hidden; }
+  #scroller { position: fixed; inset: 0; overflow: hidden auto; overscroll-behavior-y: contain; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans);
          -webkit-font-smoothing: antialiased; }
   main { max-width: 720px; margin: 0 auto;
@@ -353,6 +357,7 @@
                    display: grid; place-items: center; border: 4px solid var(--paper); }
   .tab.add .plus svg { width: 24px; height: 24px; }
   .tab.add { color: var(--soft); }
+  .typing .tabbar { visibility: hidden; }  /* clavier ouvert */
   @media (min-width: 760px) { .tabbar { left: 50%; right: auto; width: 520px; margin-left: -260px; border: 1px solid var(--line);
                                         border-bottom: 0; border-radius: 18px 18px 0 0; } }
   .page-title { font: 400 34px/1.05 var(--serif); margin: 6px 0 18px; letter-spacing: -.01em; }
@@ -425,9 +430,10 @@
 </style>
 </head>
 <body>
-<main id="view"></main>
+<div id="scroller"><main id="view"></main></div>
 <script>
 const $view = document.getElementById("view");
+const scroller = document.getElementById("scroller");  // seul élément qui défile
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const api = (path, opts = {}) => fetch(path, { headers: { "Content-Type": "application/json" }, ...opts })
   .then(r => {
@@ -868,7 +874,7 @@ const detailState = {};  // portions choisies et ingrédients cochés, par recet
 
 async function detail(id) {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   const cached = readStore().find(x => x.id === id);
   let state = null;
   if (cached) state = renderDetail(cached);
@@ -1144,7 +1150,7 @@ function folderChips(r) {
 
 async function folderPage(fid) {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   const cf = readFolders().find(f => f.id === fid), cl = readStore();
   let state = null;
   if (cf) state = renderFolder(cf, cl);
@@ -1199,6 +1205,9 @@ function openSheet(html, onClose = () => {}) {
   wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   wrap.close = () => { wrap.remove(); onClose(); };
   wrap.addEventListener("click", e => { if (e.target === wrap) wrap.close(); });
+  // Fermer le clavier avant de retirer le champ : sinon iOS peut garder la page décalée
+  const remove = wrap.remove.bind(wrap);
+  wrap.remove = () => { if (wrap.contains(document.activeElement)) document.activeElement.blur(); remove(); };
   document.body.append(wrap);
   return wrap;
 }
@@ -1258,7 +1267,7 @@ function rangeSheet(r) {
 /* ---------- Modifier une recette ---------- */
 async function editPage(id) {
   ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let r = readStore().find(x => x.id === id);
   try { r = (await getJSON(`/api/recipes/${id}`)) || r; } catch {}
   if (!r || r.status !== "done") { go(`#/r/${id}`); return; }
@@ -1426,7 +1435,7 @@ function todayCard(list) {
 
 async function healthPage() {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let state = renderHealth(readHealth());
   const fresh = await getJSON("/api/health/today");
   if (token !== navToken) return;
@@ -1735,7 +1744,7 @@ function journalCard() {
 
 async function journalPage() {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let state = renderJournal(readJournal());
   const fresh = await getJSON("/api/journal");
   if (token !== navToken) return;
@@ -1910,7 +1919,7 @@ function groupShop(items) {
 
 async function coursesPage() {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let state = renderCourses(readShop());
   const fresh = await getJSON("/api/shopping");
   if (token !== navToken) return;
@@ -2001,7 +2010,7 @@ function renderCourses(list) {
 /* ---------- Onglet Dossiers ---------- */
 async function foldersPage() {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let state = renderFolders(readFolders());
   const fresh = await getJSON("/api/folders");
   if (token !== navToken) return;
@@ -2025,7 +2034,7 @@ function renderFolders(folders) {
 /* ---------- Onglet Produits ---------- */
 async function productsPage() {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   let state = renderProducts(readProducts());
   const fresh = await getJSON("/api/products");
   if (token !== navToken) return;
@@ -2124,6 +2133,32 @@ function activeTab() {
   });
 }
 
+/* ---------- Clavier de l'iPhone ----------
+   La barre est cachée pendant la saisie ; à la fermeture du clavier, on annule le décalage qu'iOS
+   laisse parfois sur la page. */
+(() => {
+  if (!matchMedia("(pointer: coarse)").matches) return;
+  const NO_KEYBOARD = /^(checkbox|radio|button|submit|reset|file|range|color|image)$/;
+  const typing = () => {
+    const el = document.activeElement;
+    return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !NO_KEYBOARD.test(el.type)));
+  };
+  const sync = () => {
+    const on = typing();
+    document.documentElement.classList.toggle("typing", on);
+    if (!on) window.scrollTo(0, 0);
+  };
+  let timers = [];
+  const later = () => {  // maintenant, puis après l'animation du clavier
+    timers.forEach(clearTimeout);
+    timers = [0, 150, 450].map(ms => setTimeout(sync, ms));
+  };
+  for (const ev of ["focusin", "focusout"]) document.addEventListener(ev, later);
+  for (const ev of ["hashchange", "pageshow", "orientationchange"]) addEventListener(ev, later);
+  document.addEventListener("visibilitychange", later);
+  visualViewport?.addEventListener("resize", later);
+})();
+
 /* ---------- Scanner de code-barres ---------- */
 let scanner = null;  // { stop } du scanner actif, arrêté dès qu'on quitte l'écran
 function stopScanner() { scanner?.stop(); scanner = null; }
@@ -2138,7 +2173,7 @@ function loadZxing() {
 
 async function scanPage() {
   ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   $view.innerHTML = `<div class="top"><button class="icon-btn" id="back" aria-label="Retour">${ICONS.back}</button></div>
     <div class="fhead"><div class="eyebrow">Mes produits</div><h2>Scanner un produit</h2></div>
     <div class="scanner"><video id="cam" playsinline muted autoplay></video><div class="scan-frame"></div></div>
@@ -2200,7 +2235,7 @@ const productState = {};  // unité affichée par produit (100 g ou portion)
 
 async function productPage(code) {
   const token = ++navToken;
-  scrollTo(0, 0);
+  scroller.scrollTop = 0;
   const cached = readProducts().find(p => p.code === code);
   let state = null;
   if (cached) state = renderProduct(cached);
@@ -2440,13 +2475,13 @@ function goBack() {
     // Bord gauche : retour (sauf sur les rangées qui défilent horizontalement)
     if (t.clientX < 24 && document.getElementById("back") && !el.closest(".folders, .chips"))
       g = { kind: "back", x: t.clientX, y: t.clientY, d: 0 };
-    else if (scrollY <= 0) g = { kind: "pull", x: t.clientX, y: t.clientY, d: 0 };
+    else if (scroller.scrollTop <= 0) g = { kind: "pull", x: t.clientX, y: t.clientY, d: 0 };
   }, { passive: true });
   addEventListener("touchmove", e => {
     if (!g) return;
     const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
     if (g.kind === "pull") {
-      if (dy <= 0 || Math.abs(dx) > dy || scrollY > 0) { g.d = 0; ptr.style.opacity = 0; return; }
+      if (dy <= 0 || Math.abs(dx) > dy || scroller.scrollTop > 0) { g.d = 0; ptr.style.opacity = 0; return; }
       g.d = Math.min(dy * 0.5, 110);
       ptr.style.opacity = Math.min(g.d / PULL, 1);
       ptr.style.transform = `translateY(${g.d - 50}px) rotate(${g.d * 3}deg)`;
@@ -2496,7 +2531,22 @@ if (location.pathname === "/share") {
   enqueue([q.get("url"), q.get("text"), q.get("title")].filter(Boolean).join(" "));
   history.replaceState(null, "", "/#/");
 }
-addEventListener("hashchange", route);
+// Retour d'une recette vers une liste : on retrouve l'endroit où on était ; sinon, haut de page
+const listScroll = {};  // écran → position
+let screenHash = location.hash || "#/";
+scroller.addEventListener("scroll", () => { listScroll[screenHash] = scroller.scrollTop; }, { passive: true });
+addEventListener("hashchange", () => {
+  const from = screenHash, to = location.hash || "#/";
+  const isList = to === "#/" || to.startsWith("#/d/");
+  const y = isList && from.startsWith("#/r/") ? listScroll[to] || 0 : 0;
+  screenHash = to;
+  route();
+  if (!isList) return;
+  const token = navToken;
+  const restore = () => { if (screenHash === to && navToken === token) scroller.scrollTop = y; };
+  restore();
+  if (y) requestAnimationFrame(restore);  // la liste est affichée depuis le cache, juste après
+});
 // Retour sur l'appli ou retour du réseau : on revérifie tout de suite si le Mac répond
 addEventListener("online", () => offline && route());
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && offline && route());
