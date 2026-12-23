@@ -70,6 +70,19 @@ def init() -> None:
             product_code TEXT,                 -- produit scanné en magasin pour cet article
             created_at REAL NOT NULL
         )""")
+        if "plan_id" not in {r["name"] for r in c.execute("PRAGMA table_info(shopping_items)")}:
+            c.execute("ALTER TABLE shopping_items ADD COLUMN plan_id TEXT")   # repas du planning d'où vient l'article
+        c.execute("""CREATE TABLE IF NOT EXISTS meal_plan (
+            id TEXT PRIMARY KEY,               -- choisi par l'appli (ajout possible hors ligne)
+            date TEXT NOT NULL,                -- AAAA-MM-JJ
+            slot INTEGER NOT NULL,             -- 0 petit-déjeuner, 1 déjeuner, 2 collation, 3 dîner
+            recipe_id TEXT NOT NULL,
+            portions REAL NOT NULL DEFAULT 1,
+            eaten TEXT,                        -- entrée du journal créée par « Mangé »
+            shopped REAL NOT NULL DEFAULT 0,   -- portions déjà envoyées dans la liste de courses
+            created_at REAL NOT NULL
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS plan_date ON meal_plan (date)")
         c.execute("""CREATE TABLE IF NOT EXISTS ingredient_products (
             recipe_id TEXT NOT NULL,
             ingredient_index INTEGER NOT NULL,
@@ -176,6 +189,7 @@ def delete(rid: str) -> None:
     with _conn() as c:
         c.execute("DELETE FROM recipes WHERE id = ?", (rid,))
         c.execute("DELETE FROM recipe_folders WHERE recipe_id = ?", (rid,))
+        c.execute("DELETE FROM meal_plan WHERE recipe_id = ?", (rid,))  # le journal garde ce qui a été mangé
 
 
 # ---------- Dossiers ----------
@@ -311,9 +325,9 @@ def add_shopping_items(items: list[dict]) -> None:
     with _conn() as c:
         # OR IGNORE : un ajout fait hors ligne peut être renvoyé deux fois (réseau coupé pendant l'envoi)
         c.executemany("""INSERT OR IGNORE INTO shopping_items (id, name, quantity, unit, note, ratio, recipe_id,
-                         recipe_title, ingredient_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                         recipe_title, ingredient_index, plan_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                       [(i.get("id") or uuid.uuid4().hex[:10], i["name"], i.get("quantity"), i.get("unit") or "", i.get("note") or "",
-                        i.get("ratio", 1), i.get("recipe_id"), i.get("recipe_title"), i.get("ingredient_index"),
+                        i.get("ratio", 1), i.get("recipe_id"), i.get("recipe_title"), i.get("ingredient_index"), i.get("plan_id"),
                         now + k / 1000) for k, i in enumerate(items)])
 
 
@@ -328,7 +342,7 @@ def delete_shopping(sid: str | None = None, checked_only: bool = False, recipe_i
         if sid:
             c.execute("DELETE FROM shopping_items WHERE id = ?", (sid,))
         elif recipe_id:  # articles pas encore achetés d'une recette (ajoutée à nouveau)
-            c.execute("DELETE FROM shopping_items WHERE recipe_id = ? AND checked = 0", (recipe_id,))
+            c.execute("DELETE FROM shopping_items WHERE recipe_id = ? AND checked = 0 AND plan_id IS NULL", (recipe_id,))
         elif checked_only:
             c.execute("DELETE FROM shopping_items WHERE checked = 1")
         else:
@@ -377,6 +391,67 @@ def save_prices(prices: dict[str, dict]) -> None:
     with _conn() as c:
         c.executemany("INSERT OR REPLACE INTO prices (line, eur, pack, created_at) VALUES (?, ?, ?, ?)",
                       [(line, p["eur"], p["pack"], time.time()) for line, p in prices.items()])
+
+
+# ---------- Planning des repas ----------
+
+def plan_since(day: str) -> list[dict]:
+    with _conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM meal_plan WHERE date >= ? ORDER BY date, slot, created_at", (day,))]
+
+
+def put_plan_meal(meal: dict) -> None:
+    """Ajoute ou modifie un repas prévu ; « shopped » n'est géré que par le serveur."""
+    with _conn() as c:
+        c.execute("""INSERT INTO meal_plan (id, date, slot, recipe_id, portions, eaten, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(id) DO UPDATE SET date = excluded.date, slot = excluded.slot,
+                     portions = excluded.portions, eaten = excluded.eaten""",
+                  (meal["id"], meal["date"], meal["slot"], meal["recipe_id"], meal["portions"], meal.get("eaten"), time.time()))
+
+
+def delete_plan_meal(mid: str) -> None:
+    with _conn() as c:  # ses articles pas encore achetés quittent aussi la liste de courses
+        c.execute("DELETE FROM shopping_items WHERE plan_id = ? AND checked = 0", (mid,))
+        c.execute("DELETE FROM meal_plan WHERE id = ?", (mid,))
+
+
+def plan_to_shopping(start: str, end: str, force: bool = False) -> tuple[int, int]:
+    """Envoie dans la liste les ingrédients des repas prévus et pas encore mangés. Un repas déjà
+    envoyé n'est pas renvoyé (articles achetés ou retirés exprès), sauf si ses portions ont changé :
+    ses articles restants sont ajustés et seul le supplément est ajouté pour les autres.
+    force : tout remettre. Renvoie (repas envoyés, ingrédients ajoutés ou ajustés)."""
+    meals = added = 0
+    now = time.time()
+    with _conn() as c:
+        rows = c.execute("""SELECT p.*, r.data FROM meal_plan p JOIN recipes r ON r.id = p.recipe_id
+                            WHERE p.date BETWEEN ? AND ? AND p.eaten IS NULL AND r.status = 'done' AND r.data IS NOT NULL
+                            ORDER BY p.date, p.slot, p.created_at""", (start, end)).fetchall()
+        for m in rows:
+            if not force and m["shopped"] == m["portions"]:
+                continue
+            d = json.loads(m["data"])
+            base = d.get("servings") or 1
+            if force:
+                c.execute("DELETE FROM shopping_items WHERE plan_id = ? AND checked = 0", (m["id"],))
+            left = {r["ingredient_index"]: r["id"] for r in c.execute(
+                "SELECT id, ingredient_index FROM shopping_items WHERE plan_id = ? AND checked = 0", (m["id"],))}
+            extra = m["portions"] if force else m["portions"] - m["shopped"]
+            for k, i in enumerate(d.get("ingredients") or []):
+                if not i.get("name"):
+                    continue
+                if k in left:
+                    c.execute("UPDATE shopping_items SET ratio = ? WHERE id = ?", (m["portions"] / base, left[k]))
+                elif extra > 0:
+                    c.execute("""INSERT INTO shopping_items (id, name, quantity, unit, note, ratio, recipe_id, recipe_title,
+                                 ingredient_index, plan_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                              (uuid.uuid4().hex[:10], i["name"], i.get("quantity"), i.get("unit") or "", i.get("note") or "",
+                               extra / base, m["recipe_id"], d["title"], k, m["id"], now + added / 1000))
+                else:
+                    continue
+                added += 1
+            c.execute("UPDATE meal_plan SET shopped = portions WHERE id = ?", (m["id"],))
+            meals += 1
+    return meals, added
 
 
 # ---------- Journal alimentaire, pesées, profil ----------
