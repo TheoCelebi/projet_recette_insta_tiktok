@@ -431,6 +431,36 @@
   .qtext b { display: block; font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .qitem .icon-btn { width: 32px; height: 32px; }
 
+  /* Planning de la semaine */
+  .pday { border-top: 1px solid var(--line); padding: 16px 0 18px; }
+  .pday.now { border-top-color: var(--accent); }
+  .pday.past { opacity: .65; }
+  .phead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .phead h3 { font: 400 21px var(--serif); margin: 0; }
+  .phead h3::first-letter { text-transform: uppercase; }
+  .pday.now h3 { color: var(--accent); }
+  .pinfo { font-size: 13px; color: var(--soft); margin: 7px 0 4px; }
+  .danger { color: var(--danger); font-weight: 500; }
+  .pmeals { list-style: none; margin: 8px 0 0; padding: 0; }
+  .pmeals li { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .pmeal { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; text-align: left; }
+  .pthumb { flex: none; width: 52px; height: 52px; border-radius: 8px; background: var(--wash) center/cover no-repeat; }
+  .ptext { min-width: 0; flex: 1; display: grid; gap: 1px; }
+  .ptext .eyebrow { font-size: 10px; }
+  .ptext .nm { font: 400 16px/1.25 var(--serif); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ptext .src { font-size: 12px; color: var(--muted); } .ptext .src.danger { color: var(--danger); }
+  .pmeals .eaten .nm, .wtoday .eaten { color: var(--muted); }
+  .pcheck { flex: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 99px; padding: 9px 13px; font-size: 13px; }
+  .pcheck[aria-pressed="true"] { background: var(--wash); border-color: var(--wash); color: var(--soft); }
+  .padd { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 14px; padding: 10px 0 4px; }
+  .padd svg { width: 18px; height: 18px; }
+  .pchips { flex-wrap: wrap; overflow: visible; margin: 8px 0 16px; padding: 0; }
+  .pchips .chip { padding: 9px 14px; } .pchips .chip:disabled { opacity: .35; }
+  .plist { max-height: 50vh; overflow: auto; } .plist .check-row { width: 100%; text-align: left; }
+  .cook-cta:disabled, .btn:disabled { opacity: .5; }
+  .wtoday { list-style: none; margin: 8px 0 0; padding: 0; font: 400 17px/1.3 var(--serif); }
+  .wtoday li { padding: 5px 0; } .wtoday span { display: block; font: 500 12px var(--sans); color: var(--muted); }
+
   /* ---------- Écrans larges et iPhone Duo ----------
      Écran intérieur : 669 × 902 ou 951 × 620 ; écran extérieur : 382 × 618 ou 594 × 406.
      Le pli est au milieu : deux moitiés égales, avec la gouttière entre elles, l'évitent. */
@@ -442,6 +472,7 @@
     .cols ul.ing li { grid-template-columns: 22px 84px minmax(0, 1fr); }
     .cols ol.steps li { grid-template-columns: 38px minmax(0, 1fr); }
     .scanner { aspect-ratio: 4 / 3; }
+    .pweek { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
   }
   @media (min-width: 900px) {
     main { max-width: 1040px; }
@@ -524,6 +555,7 @@ const ICONS = {
   pan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="13" r="7"/><path d="M17 13h5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   book: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14c8-3 16-3 22 2v36c-6-5-14-5-22-2Z"/><path d="M54 14c-8-3-16-3-22 2v36c6-5 14-5 22-2Z"/><path d="M38 24c4-1 7-1 10 0M38 31c4-1 7-1 10 0"/></svg>',
@@ -562,6 +594,7 @@ function setOffline(v) {
   if (!v && readQueue().length) setTimeout(flushQueue, 0);  // Mac de retour : on envoie les liens gardés
   if (!v && readOps().length) setTimeout(flushShopOps, 0);   // … et les changements de la liste de courses
   if (!v && readJOps().length) setTimeout(flushJournalOps, 0);  // … et ceux du journal
+  if (!v && readPlOps().length) setTimeout(flushPlanOps, 0);    // … et ceux du planning
 }
 
 /* ---------- File d'attente : liens ajoutés hors ligne, envoyés au retour du Mac ---------- */
@@ -825,13 +858,14 @@ async function home() {
   const cached = readStore(), cachedF = readFolders();
   let state = null;
   if (cached.length || cachedF.length) state = renderHome(cached, cachedF);
-  const [fresh, freshF, freshH] = await Promise.all([getJSON("/api/recipes"), getJSON("/api/folders"), getJSON("/api/health/today")]);
+  const [fresh, freshF, freshH, freshP] = await Promise.all([getJSON("/api/recipes"), getJSON("/api/folders"), getJSON("/api/health/today"), getJSON("/api/plan")]);
   if (token !== navToken) return;  // l'utilisateur a changé d'écran entre-temps
   if (fresh) writeStore(fresh);
   if (freshF) writeFolders(freshF);
   if (freshH) ls.set(HSTORE, JSON.stringify(freshH));
+  if (freshP) writePlan(applyPlanOps(freshP, readPlOps()));
   const list = fresh || cached, folders = freshF || cachedF;
-  if (JSON.stringify([list, folders, offline, readQueue(), prefs, readHealth()]) !== state) renderHome(list, folders);
+  if (JSON.stringify([list, folders, offline, readQueue(), prefs, readHealth(), readPlan()]) !== state) renderHome(list, folders);
   const busy = list.some(r => isImporting(r) || r.nutrition_status === "pending") || folders.some(f => f.status === "sorting");
   if (!offline && busy) timer = setTimeout(route, 4000);
 }
@@ -856,6 +890,7 @@ function renderHome(list, folders = []) {
     ${queueHtml()}
     ${importsHtml(list)}
     ${journalCard()}
+    ${weekCard()}
     ${todayCard(list)}`;
 
   if (!list.length) {
@@ -900,7 +935,7 @@ function renderHome(list, folders = []) {
     writeQueue(readQueue().filter(x => x.url !== b.dataset.unqueue));
     renderHome(list, folders);
   });
-  return JSON.stringify([list, folders, offline, readQueue(), prefs, readHealth()]);
+  return JSON.stringify([list, folders, offline, readQueue(), prefs, readHealth(), readPlan()]);
 }
 
 const isImporting = r => r.status === "queued" || r.status === "pending";
@@ -1006,6 +1041,7 @@ function renderDetail(r) {
       </div>
       ${macroStrip(r, st)}
       ${offline ? "" : `<button class="btn ghost cook-cta" id="to-shop" style="margin-bottom:10px">${ICONS.cart} Ajouter à la liste de courses</button>`}
+      <button class="btn ghost cook-cta" id="to-plan" style="margin-bottom:10px">${ICONS.calendar} Prévoir dans ma semaine</button>
       <button class="btn cook-cta" id="cook">${ICONS.pan} Commencer à cuisiner</button>
       ${pp(r) ? `<button class="btn ghost cook-cta" id="ate" style="margin-top:-16px">${ICONS.notebook} J'ai mangé ça</button>` : ""}</div></div>
       <div class="cols"><section><div class="sec-title"><h3>Ingrédients</h3>
@@ -1036,6 +1072,7 @@ function renderDetail(r) {
     document.getElementById("cook").onclick = () => cookMode(d, ratio);
     const ate = document.getElementById("ate");
     if (ate) ate.onclick = () => eatRecipeSheet(r);
+    document.getElementById("to-plan").onclick = () => planRecipeSheet(r);
     const ts = document.getElementById("to-shop");
     if (ts) ts.onclick = async () => {
       try {
@@ -1580,6 +1617,10 @@ function queueJournal(ops) {
   ls.set(JSTORE, JSON.stringify(applyJournalOps(readJournal(), ops)));
   if (location.hash === "#/journal") renderJournal(readJournal());
   flushJournalOps();
+  // Repas du planning retiré du journal : il redevient « à manger »
+  const gone = ops.filter(o => o.kind === "del").map(o => o.id);
+  const meals = readPlan().filter(m => gone.includes(m.eaten));
+  if (meals.length) queuePlan(meals.map(m => ({ kind: "put", meal: { ...m, eaten: null } })));
 }
 let journalFlushing = false;
 async function flushJournalOps() {
@@ -1667,6 +1708,7 @@ function addJournal(entry, day = isoToday()) {
   if (t) { const left = t.kcal - dayTotals(readJournal(), day).kcal;
     toast(left >= 0 ? `Ajouté · reste ${nf(left)} kcal` : `Ajouté · ${nf(-left)} kcal au-dessus de l'objectif`); }
   else toast("Ajouté au journal");
+  return e.id;
 }
 
 // Portions mangées d'une recette du carnet
@@ -1904,6 +1946,279 @@ function renderJournal(j) {
   return JSON.stringify([j, offline, journalDay]);
 }
 
+/* ---------- Planning de la semaine (gardé sur le Mac, copie locale et changements hors ligne) ---------- */
+const PLSTORE = "plan-cache", PLOPS = "plan-ops";
+const readPlan = () => { try { return JSON.parse(ls.get(PLSTORE)) || []; } catch { return []; } };
+const readPlOps = () => { try { return JSON.parse(ls.get(PLOPS)) || []; } catch { return []; } };
+const writePlan = l => ls.set(PLSTORE, JSON.stringify(l));
+// Opérations : { kind: "put", meal } (ajout ou modification) et { kind: "del", id }
+function applyPlanOps(list, ops) {
+  for (const o of ops) list = o.kind === "del" ? list.filter(m => m.id !== o.id)
+    : list.some(m => m.id === o.meal.id) ? list.map(m => m.id === o.meal.id ? { ...m, ...o.meal } : m) : [...list, { shopped: 0, ...o.meal }];
+  return list;
+}
+function queuePlan(ops) {
+  ls.set(PLOPS, JSON.stringify([...readPlOps(), ...ops]));
+  writePlan(applyPlanOps(readPlan(), ops));
+  if (location.hash === "#/semaine") renderWeek();
+  flushPlanOps();
+}
+let planFlush = null;  // envoi en cours : les suivants l'attendent
+const flushPlanOps = () => planFlush ||= sendPlanOps().finally(() => { planFlush = null; });
+async function sendPlanOps() {
+  if (offline || !readPlOps().length) return;
+  try {
+    for (let op; (op = readPlOps()[0]);) {
+      const { id, date, slot, recipe_id, portions, eaten } = op.meal || {};
+      try {
+        await (op.kind === "del" ? api(`/api/plan/${op.id}`, { method: "DELETE" })
+          : api(`/api/plan/${id}`, { method: "PUT", body: JSON.stringify({ date, slot, recipe_id, portions, eaten: eaten || null }) }));
+      } catch (e) {
+        if (e instanceof TypeError) { setOffline(true); return; }  // Mac injoignable : la suite attend
+        toast(`Planning : ${e.message}`);
+      }
+      ls.set(PLOPS, JSON.stringify(readPlOps().slice(1)));
+    }
+    writePlan(applyPlanOps(await api("/api/plan"), readPlOps()));
+    if (location.hash === "#/semaine") renderWeek();
+  } catch { /* nouvelle tentative au retour du Mac */ }
+}
+
+const mondayOf = iso => addDays(iso, -((new Date(iso + "T12:00").getDay() + 6) % 7));
+const dayName = (iso, opts = { weekday: "long", day: "numeric" }) => new Date(iso + "T12:00").toLocaleDateString("fr-FR", opts);
+const recipeById = id => readStore().find(r => r.id === id);
+const planOf = day => readPlan().filter(m => m.date === day).sort((a, b) => a.slot - b.slot || (a.created_at || 0) - (b.created_at || 0));
+const portionsLabel = n => `${fmtQty(n)} portion${n >= 2 ? "s" : ""}`;
+// Objectif d'un jour à venir : dépense moyenne des derniers jours complets (aujourd'hui n'est pas fini)
+const planTargets = (j, day) => day <= isoToday() ? targets(j, day)
+  : targets({ ...j, health: (j.health || []).filter(h => h.date < isoToday()) }, isoToday());
+// Total d'un jour : ce qui est noté au journal, plus les repas prévus pas encore mangés
+function planTotals(j, day) {
+  const t = dayTotals(j, day);
+  let unknown = 0;
+  if (day >= isoToday()) for (const m of planOf(day)) {
+    if (m.eaten) continue;
+    const per = pp(recipeById(m.recipe_id) || {});
+    if (!per) { unknown++; continue; }
+    t.kcal += per.kcal * m.portions; t.protein += per.protein_g * m.portions;
+  }
+  return { ...t, unknown };
+}
+
+let weekStart = null;  // lundi affiché (null : semaine en cours)
+async function weekPage() {
+  const token = ++navToken;
+  scroller.scrollTop = 0;
+  const state = renderWeek();
+  if (!weekStart) $view.querySelector(".pday.now")?.previousElementSibling?.matches(".pday")
+    && (scroller.scrollTop = $view.querySelector(".pday.now").offsetTop - 90);
+  const [recipes, fresh, journal] = await Promise.all([getJSON("/api/recipes"), getJSON("/api/plan"), getJSON("/api/journal")]);
+  if (recipes) writeStore(recipes);
+  if (fresh) writePlan(applyPlanOps(fresh, readPlOps()));
+  if (journal) ls.set(JSTORE, JSON.stringify(applyJournalOps(journal, readJOps())));
+  if (token === navToken && weekState() !== state) renderWeek();
+}
+const weekState = () => JSON.stringify([readPlan(), readJournal(), readStore().length, offline, weekStart]);
+function renderWeek() {
+  recipeBack = "#/semaine";
+  const today = isoToday(), start = weekStart || mondayOf(today), j = readJournal();
+  const days = Array.from({ length: 7 }, (_, k) => addDays(start, k)), end = days[6];
+  const plan = readPlan(), week = plan.filter(m => m.date >= start && m.date <= end);
+  const title = start === mondayOf(today) ? "Cette semaine" : start === addDays(mondayOf(today), 7) ? "Semaine prochaine"
+    : `${dayName(start, { day: "numeric", month: "short" })} – ${dayName(end, { day: "numeric", month: "short" })}`;
+  const todo = week.filter(m => m.date >= today && !m.eaten), unsent = todo.filter(m => m.shopped !== m.portions);
+  const before = plan.filter(m => m.date >= addDays(start, -7) && m.date < start && recipeById(m.recipe_id));
+  const row = m => {
+    const r = recipeById(m.recipe_id), per = pp(r || {}), name = r?.data?.title || "Recette supprimée";
+    return `<li class="${m.eaten ? "eaten" : ""}"><button class="pmeal" data-meal="${esc(m.id)}">
+        <span class="pthumb" style="${r?.thumbnail ? `background-image:url('${esc(r.thumbnail)}')` : ""}"></span>
+        <span class="ptext"><span class="eyebrow">${MEALS[m.slot]}</span><span class="nm">${esc(name)}</span>
+        <span class="src">${[portionsLabel(m.portions), per ? `${nf(per.kcal * m.portions)} kcal` : "calories inconnues",
+          per && `${Math.round(per.protein_g * m.portions)} g prot.`].filter(Boolean).join(" · ")}</span></span></button>
+      ${m.date <= today ? `<button class="pcheck" data-eat="${esc(m.id)}" aria-pressed="${!!m.eaten}"
+        aria-label="${m.eaten ? "Retirer du journal" : "Mangé"} : ${esc(name)}">${m.eaten ? "Mangé ✓" : "Mangé"}</button>` : ""}</li>`;
+  };
+  const dayHtml = d => {
+    const meals = planOf(d), t = planTargets(j, d), s = planTotals(j, d), past = d < today, over = t && s.kcal > t.kcal * 1.05;
+    return `<section class="pday${d === today ? " now" : ""}${past ? " past" : ""}">
+      <div class="phead"><h3>${d === today ? "Aujourd'hui" : esc(dayName(d))}</h3>
+        ${s.kcal ? `<span class="meta">${nf(s.kcal)}${t ? ` / ${nf(t.kcal)}` : ""} kcal</span>` : ""}</div>
+      ${s.kcal && t ? `${bar(s.kcal, t.kcal, over ? "var(--danger)" : "var(--accent)")}
+        <p class="pinfo">${over ? `<b class="danger">${nf(s.kcal - t.kcal)} kcal de trop</b>`
+          : s.kcal >= t.kcal * 0.95 ? "Objectif atteint" : `${past ? "Il manquait" : "Reste"} ${nf(t.kcal - s.kcal)} kcal`}
+          · ${Math.round(s.protein)} / ${t.protein} g de protéines${s.unknown ? " · total incomplet" : ""}</p>` : ""}
+      ${meals.length ? `<ul class="pmeals">${meals.map(row).join("")}</ul>` : ""}
+      ${past ? meals.length ? "" : `<p class="pinfo">Rien de prévu</p>`
+        : `<button class="padd" data-add="${d}">${ICONS.plus} Ajouter un repas</button>`}</section>`;
+  };
+  $view.innerHTML = `<div class="top"><button class="icon-btn" id="back" aria-label="Retour">${ICONS.back}</button></div>
+    <div class="eyebrow">Planning</div><h1 class="page-title">Ma <em>semaine</em></h1>${offlineBanner()}
+    <div class="jday"><button class="icon-btn" id="wprev" aria-label="Semaine précédente" ${start <= addDays(mondayOf(today), -14) ? "disabled" : ""}>‹</button>
+      <b style="text-transform:none">${esc(title)}</b><button class="icon-btn" id="wnext" aria-label="Semaine suivante" ${start >= addDays(mondayOf(today), 28) ? "disabled" : ""}>›</button></div>
+    ${!j.profile ? `<a class="status" href="#/journal" style="text-decoration:none">Remplis ton profil dans le journal pour comparer chaque jour à ton objectif. →</a>` : ""}
+    ${todo.length ? `<button class="btn cook-cta${unsent.length ? "" : " ghost"}" id="wshop">${ICONS.cart} ${unsent.length
+      ? `Ajouter ${unsent.length === 1 ? "1 repas" : `${unsent.length} repas`} aux courses` : "Courses à jour ✓"}</button>` : ""}
+    ${!week.length && before.length && end >= today ? `<button class="btn ghost cook-cta" id="wcopy">Reprendre les repas de la semaine d'avant</button>` : ""}
+    <div class="pweek">${days.map(dayHtml).join("")}</div>`;
+  bindBack("#/");
+  const move = n => { const s = addDays(start, n); weekStart = s === mondayOf(isoToday()) ? null : s; scroller.scrollTop = 0; renderWeek(); };
+  document.getElementById("wprev").onclick = () => move(-7);
+  document.getElementById("wnext").onclick = () => move(7);
+  $view.querySelectorAll("[data-add]").forEach(b => b.onclick = () => planPickSheet(b.dataset.add));
+  $view.querySelectorAll("[data-meal]").forEach(b => b.onclick = () => mealSheet(readPlan().find(m => m.id === b.dataset.meal)));
+  $view.querySelectorAll("[data-eat]").forEach(b => b.onclick = () => toggleEaten(readPlan().find(m => m.id === b.dataset.eat)));
+  const shop = document.getElementById("wshop");
+  if (shop) shop.onclick = () => unsent.length ? planToShop(start, end) : resendSheet(start, end);
+  const copy = document.getElementById("wcopy");
+  if (copy) copy.onclick = () => {
+    const meals = before.map(m => ({ ...newMeal(m.recipe_id, addDays(m.date, 7), m.slot, m.portions) })).filter(m => m.date >= isoToday());
+    if (!meals.length) return toast("Ces jours-là sont déjà passés.");
+    queuePlan(meals.map(meal => ({ kind: "put", meal })));
+    toast(`${meals.length} repas repris`);
+  };
+  return weekState();
+}
+const newMeal = (recipe_id, date, slot, portions) => ({ id: newShopId(), date, slot, recipe_id, portions, eaten: null, created_at: Date.now() / 1000 });
+
+async function planToShop(start, end, force = false) {
+  if (offline) return toast("Mac injoignable : réessaie à son retour.");
+  const btn = document.getElementById("wshop");
+  if (btn) btn.disabled = true;
+  try {
+    await flushPlanOps();  // le Mac doit d'abord connaître les derniers repas ajoutés
+    if (readPlOps().length) throw new TypeError();
+    const today = isoToday();
+    const res = await api("/api/plan/shopping", { method: "POST", body: JSON.stringify({ start: start < today ? today : start, end, force }) });
+    writeShop(applyShopOps(res.items, readOps()));
+    writePlan(applyPlanOps(res.plan, readPlOps()));
+    toast(`${res.meals} repas dans ta liste de courses`);
+  } catch (e) { toast(e instanceof TypeError ? "Mac injoignable : réessaie plus tard." : e.message); }
+  if (location.hash === "#/semaine") renderWeek();
+}
+function resendSheet(start, end) {
+  const el = openSheet(`<h3>Courses à jour</h3><p class="meta">Les ingrédients de ces repas sont déjà partis dans ta liste.
+      Tu peux tous les remettre, par exemple si tu as vidé la liste sans faire les courses.</p>
+    <div class="actions"><button class="btn ghost" id="rs-all">Tout remettre</button><button class="btn" id="rs-go">Voir la liste</button></div>`);
+  el.querySelector("#rs-all").onclick = () => { el.remove(); planToShop(start, end, true); };
+  el.querySelector("#rs-go").onclick = () => { el.remove(); go("#/courses"); };
+}
+
+// « Mangé » : note le repas dans le journal ; un second appui l'en retire
+function toggleEaten(m) {
+  if (!m) return;
+  if (m.eaten) { queueJournal([{ kind: "del", id: m.eaten }]); return toast("Retiré du journal"); }  // le planning suit (queueJournal)
+  const r = recipeById(m.recipe_id), per = pp(r || {});
+  if (!per) return toast("Valeurs nutritionnelles pas encore calculées.");
+  const at = new Date(`${m.date}T${["08:00", "12:30", "16:00", "19:30"][m.slot]}`).getTime() / 1000;
+  const id = addJournal({ kind: "recette", name: r.data.title, recipe_id: r.id, portions: m.portions, created_at: at, kcal: per.kcal * m.portions,
+    protein_g: per.protein_g * m.portions, carbs_g: per.carbs_g * m.portions, fat_g: per.fat_g * m.portions }, m.date);
+  queuePlan([{ kind: "put", meal: { ...m, eaten: id } }]);
+}
+
+const chipRow = (name, items, on) => `<div class="chips pchips" role="group">${items.map(([v, l, dis]) =>
+  `<button type="button" class="chip${on.includes(v) ? " on" : ""}" data-${name}="${v}" aria-pressed="${on.includes(v)}" ${dis ? "disabled" : ""}>${l}</button>`).join("")}</div>`;
+const PORTIONS = [0.5, 1, 1.5, 2, 3];
+// Choix d'une recette pour un jour : celles qui rentrent dans ce qu'il reste viennent d'abord
+function planPickSheet(day) {
+  const j = readJournal(), t = planTargets(j, day), left = t ? t.kcal - planTotals(j, day).kcal : null;
+  const all = readStore().filter(r => r.data?.is_recipe);
+  const fits = r => left == null || (pp(r) && pp(r).kcal <= left);
+  const recipes = [...all.filter(fits), ...all.filter(r => !fits(r))];
+  const el = openSheet(`<h3>${day === isoToday() ? "Aujourd'hui" : esc(dayName(day))}</h3>
+    ${left != null ? `<p class="meta" style="margin:-6px 0 12px">${left > 0 ? `Reste ${nf(left)} kcal ce jour-là : les recettes qui rentrent sont en premier.` : "L'objectif du jour est déjà atteint."}</p>` : ""}
+    <label class="field"><input id="pq" placeholder="Chercher une recette…" autocomplete="off" aria-label="Chercher"></label>
+    <div id="plist" class="plist"></div>`);
+  const list = q => el.querySelector("#plist").innerHTML = recipes.filter(r => normName(r.data.title).includes(normName(q))).slice(0, 60)
+    .map(r => `<button class="check-row" data-pr="${r.id}"><span class="pthumb" style="${r.thumbnail ? `background-image:url('${esc(r.thumbnail)}')` : ""}"></span>
+      <span class="ptext"><span class="nm">${esc(r.data.title)}</span><span class="src${fits(r) ? "" : " danger"}">${pp(r)
+        ? `${nf(pp(r).kcal)} kcal · ${Math.round(pp(r).protein_g)} g prot.` : "calories inconnues"}</span></span></button>`).join("")
+    || `<p class="meta">Aucune recette trouvée.</p>`;
+  list("");
+  el.querySelector("#pq").oninput = e => list(e.target.value);
+  el.querySelector("#plist").onclick = e => {
+    const b = e.target.closest("[data-pr]");
+    if (b) { el.remove(); planRecipeSheet(all.find(r => r.id === b.dataset.pr), day); }
+  };
+}
+// Repas, portions et jours d'une recette (plusieurs jours : meal prep)
+function planRecipeSheet(r, day = null) {
+  const today = isoToday(), first = day || today, monday = mondayOf(first);
+  // Depuis une fiche : les 7 jours à venir ; depuis le planning : la semaine affichée
+  const days = Array.from({ length: 7 }, (_, k) => addDays(day ? monday : today, k));
+  const taken = planOf(first).map(m => m.slot);
+  let slot = [1, 3, 0, 2].find(s => !taken.includes(s)) ?? 1, por = 1;
+  const chosen = new Set([first]);
+  const el = openSheet(`<h3>Prévoir ce repas</h3><p class="meta" style="margin:-6px 0 14px">${esc(r.data.title)}</p><div id="pcfg"></div>
+    <div class="actions"><button class="btn" id="pok"></button></div>`);
+  const draw = () => {
+    const per = pp(r), n = chosen.size;
+    el.querySelector("#pcfg").innerHTML = `
+      <div class="eyebrow">Repas</div>${chipRow("slot", MEALS.map((m, k) => [k, m]), [slot])}
+      <div class="eyebrow">Portions par repas</div>${chipRow("por", PORTIONS.map(p => [p, fmtQty(p)]), [por])}
+      <div class="eyebrow">Jours</div>${chipRow("day", days.map(d => [d, dayName(d, { weekday: "short", day: "numeric" }), d < today]), [...chosen])}
+      <p class="meta">${per ? `${nf(per.kcal * por)} kcal · ${Math.round(per.protein_g * por)} g de protéines par repas` : "Calories pas encore calculées"}${
+        n > 1 ? ` · ${portionsLabel(n * por)} à cuisiner` : ""}</p>`;
+    const ok = el.querySelector("#pok");
+    ok.textContent = n > 1 ? `Prévoir ${n} repas` : "Prévoir ce repas"; ok.disabled = !n;
+  };
+  el.querySelector("#pcfg").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.slot) slot = Number(b.dataset.slot);
+    if (b.dataset.por) por = Number(b.dataset.por);
+    if (b.dataset.day) chosen.has(b.dataset.day) ? chosen.delete(b.dataset.day) : chosen.add(b.dataset.day);
+    draw();
+  };
+  draw();
+  el.querySelector("#pok").onclick = () => {
+    const meals = [...chosen].sort().map(d => newMeal(r.id, d, slot, por));
+    el.remove();
+    queuePlan(meals.map(meal => ({ kind: "put", meal })));
+    toast(meals.length > 1 ? `${meals.length} repas prévus` : `Prévu ${meals[0].date === today ? "aujourd'hui" : dayName(meals[0].date)}`);
+  };
+}
+// Modifier, déplacer ou retirer un repas prévu
+function mealSheet(m) {
+  if (!m) return;
+  const r = recipeById(m.recipe_id), monday = mondayOf(m.date), days = Array.from({ length: 7 }, (_, k) => addDays(monday, k));
+  let { slot, portions, date } = m;
+  const el = openSheet(`<h3>${esc(r?.data?.title || "Recette supprimée")}</h3><div id="pcfg"></div>
+    ${r ? `<a class="btn ghost cook-cta" id="pview" href="#/r/${esc(r.id)}" style="text-decoration:none;margin:4px 0 0">Voir la recette</a>` : ""}
+    <div class="actions"><button class="btn ghost" id="pdel" style="color:var(--danger)">Retirer</button>${m.eaten ? "" : `<button class="btn" id="pok">Enregistrer</button>`}</div>`);
+  const draw = () => {
+    el.querySelector("#pcfg").innerHTML = m.eaten ? `<p class="meta">Repas noté dans ton journal. Pour le modifier, retire d'abord « Mangé ».</p>` : `
+      <div class="eyebrow">Repas</div>${chipRow("slot", MEALS.map((x, k) => [k, x]), [slot])}
+      <div class="eyebrow">Portions</div>${chipRow("por", [...new Set([...PORTIONS, portions])].sort((a, b) => a - b).map(p => [p, fmtQty(p)]), [portions])}
+      <div class="eyebrow">Jour</div>${chipRow("day", days.map(d => [d, dayName(d, { weekday: "short", day: "numeric" }), d < isoToday() && d !== m.date]), [date])}`;
+  };
+  el.querySelector("#pcfg").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.slot) slot = Number(b.dataset.slot);
+    if (b.dataset.por) portions = Number(b.dataset.por);
+    if (b.dataset.day) date = b.dataset.day;
+    draw();
+  };
+  draw();
+  const view = el.querySelector("#pview"), ok = el.querySelector("#pok");
+  if (view) view.onclick = () => el.remove();
+  if (ok) ok.onclick = () => { el.remove(); queuePlan([{ kind: "put", meal: { ...m, slot, portions, date } }]); };
+  el.querySelector("#pdel").onclick = () => {
+    el.remove();
+    queuePlan([{ kind: "del", id: m.id }]);
+    toast(m.eaten ? "Retiré du planning, gardé dans le journal" : "Repas retiré");
+  };
+}
+// Carte de l'accueil : les repas prévus aujourd'hui
+function weekCard() {
+  if (!readStore().some(r => r.data?.is_recipe)) return "";
+  const meals = planOf(isoToday()).filter(m => recipeById(m.recipe_id)), ahead = readPlan().filter(m => m.date > isoToday()).length;
+  return `<a class="today${meals.length || ahead ? "" : " setup"}" href="#/semaine"><div class="eyebrow">Ma semaine</div>
+    ${meals.length ? `<ul class="wtoday">${meals.map(m => `<li class="${m.eaten ? "eaten" : ""}"><span>${MEALS[m.slot]}</span>${esc(recipeById(m.recipe_id).data.title)}</li>`).join("")}</ul>`
+      : `<div class="today-main">${ahead ? "Rien de prévu aujourd'hui" : "Planifie tes repas"}</div>
+        <div class="meta">${ahead ? `${ahead} repas prévu${ahead > 1 ? "s" : ""} les jours suivants →` : "Place tes recettes sur la semaine : calories du jour et courses se calculent toutes seules. →"}</div>`}</a>`;
+}
+
 /* ---------- Liste de courses (gardée sur le Mac, copie locale et cochages hors ligne) ---------- */
 const SSTORE = "shopping-cache", SOPS = "shopping-ops";
 const readShop = () => { try { return JSON.parse(ls.get(SSTORE)) || []; } catch { return []; } };
@@ -1965,12 +2280,18 @@ function groupShop(items) {
     groups.set(key, g);
   }
   return [...groups.values()].map(g => {
-    const nums = g.items.filter(i => i.quantity != null);
-    const exact = nums.length === g.items.length;
+    // Même ingrédient de la même recette sur plusieurs repas : une seule ligne, portions additionnées
+    const same = new Map();
+    for (const i of g.items) {
+      const k = i.recipe_id && i.ingredient_index != null ? `${i.recipe_id}|${i.ingredient_index}` : i.id, m = same.get(k);
+      same.set(k, m ? { ...m, ratio: m.ratio + i.ratio } : i);
+    }
+    const lines = [...same.values()], nums = lines.filter(i => i.quantity != null);
+    const exact = nums.length === lines.length;
     const total = nums.reduce((t, i) => t + i.quantity * i.ratio, 0);
     const [u, factor] = convertUnit(roundNice(total, g.unit), g.unit);
-    const qty = exact && nums.length ? [fmtQty(isCount(g.items[0]) ? Math.round(total) : roundNice(total * factor, u)), u].filter(Boolean).join(" ")
-      : g.items.length === 1 ? ingView(g.items[0], g.items[0].ratio).qty : "";
+    const qty = exact && nums.length ? [fmtQty(isCount(g.items[0]) ? Math.max(1, Math.round(total)) : roundNice(total * factor, u)), u].filter(Boolean).join(" ")
+      : lines.length === 1 ? ingView(lines[0], lines[0].ratio).qty : "";
     const sources = [...new Set(g.items.map(i => i.recipe_title).filter(Boolean))];
     const product = g.items.map(i => i.product_code).find(Boolean);
     return { ...g, qty, sources, product };
@@ -2605,7 +2926,7 @@ function route() {
     em = h.match(/^#\/e\/(\w+)/);
   activeTab();
   (em ? editPage(em[1]) : m ? detail(m[1]) : fm ? folderPage(fm[1]) : pm ? productPage(pm[1]) : h === "#/scan" ? scanPage()
-    : h === "#/dossiers" ? foldersPage() : h === "#/courses" ? coursesPage() : h === "#/produits" ? productsPage() : h === "#/sante" ? healthPage() : h === "#/journal" ? journalPage() : home()).catch(e => $view.innerHTML = `<div class="center"><h2>Oups</h2><p class="meta">${esc(e.message)}</p></div>`);
+    : h === "#/dossiers" ? foldersPage() : h === "#/courses" ? coursesPage() : h === "#/produits" ? productsPage() : h === "#/sante" ? healthPage() : h === "#/journal" ? journalPage() : h === "#/semaine" ? weekPage() : home()).catch(e => $view.innerHTML = `<div class="center"><h2>Oups</h2><p class="meta">${esc(e.message)}</p></div>`);
 }
 // Raccourci de partage ouvert alors que le Mac est injoignable : le service worker a servi
 // l'appli à la place de /share ; on garde le lien pour l'envoyer plus tard.
@@ -2621,11 +2942,12 @@ let screenHash = location.hash || "#/";
 scroller.addEventListener("scroll", () => { listScroll[screenHash] = scroller.scrollTop; }, { passive: true });
 addEventListener("hashchange", () => {
   const from = screenHash, to = location.hash || "#/";
-  const isList = to === "#/" || to.startsWith("#/d/");
+  const isList = to === "#/" || to === "#/semaine" || to.startsWith("#/d/");
   const y = isList && from.startsWith("#/r/") ? listScroll[to] || 0 : 0;
   screenHash = to;
+  if (to === "#/semaine" && !from.startsWith("#/r/")) weekStart = null;  // on rouvre sur la semaine en cours
   route();
-  if (!isList) return;
+  if (!isList || (to === "#/semaine" && !y)) return;  // la semaine se place seule sur aujourd'hui
   const token = navToken;
   const restore = () => { if (screenHash === to && navToken === token) scroller.scrollTop = y; };
   restore();

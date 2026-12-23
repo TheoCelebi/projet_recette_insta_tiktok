@@ -15,7 +15,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -318,6 +318,46 @@ def journal_delete(eid: str) -> dict:
 def journal_weight(req: Weight) -> dict:
     db.set_weight(req.date, req.kg)
     return {"ok": True}
+
+
+# ---------- Planning des repas ----------
+
+class PlanMeal(BaseModel):
+    date: str = Field(pattern=DATE)
+    slot: int = Field(ge=0, le=3)
+    recipe_id: str
+    portions: float = Field(default=1, gt=0, le=20)
+    eaten: str | None = Field(default=None, pattern=r"^[0-9a-f]{10}$")
+
+
+class PlanShopping(BaseModel):
+    start: str = Field(pattern=DATE)
+    end: str = Field(pattern=DATE)
+    force: bool = False
+
+
+@app.get("/api/plan")
+def plan() -> list[dict]:
+    return db.plan_since((dt.date.today() - dt.timedelta(days=21)).isoformat())
+
+
+@app.put("/api/plan/{mid}")
+def plan_put(req: PlanMeal, mid: str = Path(pattern=r"^[0-9a-f]{10}$")) -> dict:
+    _recipe_or_404(req.recipe_id)
+    db.put_plan_meal({**req.model_dump(), "id": mid})
+    return {"ok": True}
+
+
+@app.delete("/api/plan/{mid}")
+def plan_delete(mid: str) -> dict:
+    db.delete_plan_meal(mid)
+    return {"ok": True}
+
+
+@app.post("/api/plan/shopping")
+def plan_shopping(req: PlanShopping) -> dict:
+    meals, added = db.plan_to_shopping(req.start, req.end, req.force)
+    return {"meals": meals, "added": added, "items": db.list_shopping(), "plan": plan()}
 
 
 class FolderIds(BaseModel):

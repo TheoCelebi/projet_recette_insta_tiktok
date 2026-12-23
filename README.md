@@ -23,7 +23,7 @@ légende + audio + images, puis demander à un LLM de structurer le tout.
 | `backend/extractor.py` | Prompt + schéma `Recipe` (Pydantic), appel Claude |
 | `backend/db.py` | Stockage SQLite |
 | `backend/app.py` | API FastAPI, traitement en arrière-plan, endpoint de partage `/share` |
-| `frontend/` | Web app mobile (PWA) : liste, recherche, fiche, portions, liste de courses, journal |
+| `frontend/` | Web app mobile (PWA) : liste, recherche, fiche, portions, liste de courses, planning, journal |
 
 ## Valeurs nutritionnelles
 
@@ -131,6 +131,25 @@ Les 10 dernières questions de chaque recette sont gardées sur l'appareil.
 - **Prix estimé** : chaque article affiche un prix moyen en supermarché (paquet entier, marque
   distributeur) et la liste un total. Estimé par Sonnet (`prices.py`), gardé 2 mois en base
   (table `prices`) : seuls les articles jamais vus déclenchent un appel à l'IA.
+
+## Planning de la semaine
+
+Page `#/semaine`, ouverte depuis la carte « Ma semaine » de l'accueil ou « Prévoir dans ma semaine »
+sur une fiche.
+
+- **Prévoir un repas** : recette, moment (petit-déjeuner, déjeuner, collation, dîner), portions et un
+  ou plusieurs jours d'un coup (meal prep). Les recettes qui rentrent dans les calories restantes
+  du jour sont proposées en premier. Une semaine vide peut reprendre celle d'avant.
+- **Total du jour** : ce qui est noté au journal plus les repas prévus pas encore mangés, comparé à
+  l'objectif du profil. Pour les jours à venir, l'objectif s'appuie sur les derniers jours complets.
+- **Courses** : « Ajouter aux courses » envoie les ingrédients des repas à venir. Chaque article garde
+  le repas d'où il vient (`shopping_items.plan_id`) : un repas déjà envoyé ne l'est pas deux fois,
+  un changement de portions n'ajoute que le supplément, un repas retiré enlève ses articles pas
+  encore achetés. « Tout remettre » renvoie tout.
+- **« Mangé »** note le repas dans le journal ; un second appui, ou le retrait depuis le journal, l'annule.
+- **Hors ligne** : prévoir, modifier, retirer et « Mangé » marchent sans le Mac ; l'envoi aux courses
+  a besoin de lui.
+- API : `GET /api/plan`, `PUT` et `DELETE /api/plan/{id}`, `POST /api/plan/shopping` (table `meal_plan`).
 
 ## Journal et objectif de sèche
 
