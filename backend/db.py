@@ -165,6 +165,46 @@ def update(rid: str, **fields) -> None:
         c.execute(f"UPDATE recipes SET {cols} WHERE id = ?", (*fields.values(), rid))
 
 
+def replace_data(rid: str, data: dict) -> None:
+    """Nouveau contenu de la recette. Les étiquettes scannées et la liste de courses désignent un
+    ingrédient par sa position : on les fait suivre quand la liste d'ingrédients change."""
+    with _conn() as c:
+        r = c.execute("SELECT data FROM recipes WHERE id = ?", (rid,)).fetchone()
+        if not r:
+            return
+        old = (json.loads(r["data"]) if r["data"] else {}).get("ingredients") or []
+        c.execute("UPDATE recipes SET data = ? WHERE id = ?", (json.dumps(data, ensure_ascii=False), rid))
+        moved = _moved_ingredients(old, data.get("ingredients") or [])
+        links = c.execute("SELECT ingredient_index, product_code FROM ingredient_products WHERE recipe_id = ?", (rid,)).fetchall()
+        c.execute("DELETE FROM ingredient_products WHERE recipe_id = ?", (rid,))
+        c.executemany("INSERT INTO ingredient_products (recipe_id, ingredient_index, product_code) VALUES (?, ?, ?)",
+                      [(rid, moved[k], code) for k, code in links if k in moved])
+        items = c.execute("SELECT id, ingredient_index FROM shopping_items WHERE recipe_id = ? AND ingredient_index IS NOT NULL",
+                          (rid,)).fetchall()
+        c.executemany("UPDATE shopping_items SET ingredient_index = ? WHERE id = ?", [(moved.get(k), sid) for sid, k in items])
+
+
+def _moved_ingredients(old: list[dict], new: list[dict]) -> dict[int, int]:
+    """{ancienne position: nouvelle position} des ingrédients de même nom (le même groupe d'abord,
+    puis le plus proche). Un ingrédient retiré ou renommé n'y est pas : son étiquette est oubliée,
+    une estimation vaut mieux que les valeurs d'un autre produit."""
+    def name(i: dict) -> str:
+        return " ".join((i.get("name") or "").casefold().split())
+
+    out: dict[int, int] = {}
+    free = set(range(len(new)))
+    for same_section in (True, False):
+        for k, o in enumerate(old):
+            if k in out or not name(o):
+                continue
+            found = [j for j in free if name(new[j]) == name(o)
+                     and (not same_section or (new[j].get("section") or "") == (o.get("section") or ""))]
+            if found:
+                out[k] = min(found, key=lambda j: (abs(j - k), j))
+                free.remove(out[k])
+    return out
+
+
 def get(rid: str) -> dict | None:
     with _conn() as c:
         r = c.execute("SELECT * FROM recipes WHERE id = ?", (rid,)).fetchone()
@@ -189,6 +229,7 @@ def delete(rid: str) -> None:
     with _conn() as c:
         c.execute("DELETE FROM recipes WHERE id = ?", (rid,))
         c.execute("DELETE FROM recipe_folders WHERE recipe_id = ?", (rid,))
+        c.execute("DELETE FROM ingredient_products WHERE recipe_id = ?", (rid,))
         c.execute("DELETE FROM meal_plan WHERE recipe_id = ?", (rid,))  # le journal garde ce qui a été mangé
 
 

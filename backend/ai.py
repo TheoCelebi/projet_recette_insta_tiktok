@@ -42,7 +42,8 @@ def _with_claude_code(system: str, content: list[dict], schema: type[T], effort:
     proc = subprocess.Popen(
         [cli, "-p", "--model", model, "--effort", effort,
          "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-         "--no-session-persistence", "--tools", "", "--system-prompt", system,
+         # Aucun outil, ni connecteur ni réglage personnel : le texte d'une vidéo ne peut rien déclencher
+         "--no-session-persistence", "--tools", "", "--safe-mode", "--strict-mcp-config", "--system-prompt", system,
          "--json-schema", json.dumps(schema.model_json_schema())],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errfile, text=True, env=env,
     )

@@ -204,6 +204,15 @@ Options (variables d'environnement) :
   Instagram qui bloque souvent les requêtes non connectées.
 - `RECIPES_DB` : chemin de la base SQLite.
 
+## Tests
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q tests
+```
+
+Ils travaillent sur un carnet vide dans un dossier temporaire : ni la vraie base, ni Claude, ni Internet.
+
 ## Sur l'iPhone, partout (Tailscale)
 
 [Tailscale](https://tailscale.com) relie le Mac et l'iPhone dans un réseau privé : l'appli

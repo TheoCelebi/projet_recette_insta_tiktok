@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest
+httpx  # client de test de FastAPI

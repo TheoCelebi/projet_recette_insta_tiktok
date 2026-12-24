@@ -74,6 +74,13 @@ def save_thumbnail(rid: str, remote_url: str, fallback_frame: str | None = None)
     return f"/thumbs/{rid}.jpg"
 
 
+def remove_thumbnails(rid: str, keep: str | None = None) -> None:
+    for ext in ("jpg", "png", "webp"):
+        path = os.path.join(THUMBS, f"{rid}.{ext}")
+        if ext != keep and os.path.exists(path):
+            os.remove(path)
+
+
 # ---------- Traitements en arrière-plan ----------
 
 def process(rid: str, url: str) -> None:
@@ -85,8 +92,11 @@ def process(rid: str, url: str) -> None:
             return  # import annulé pendant le téléchargement
         db.update(rid, stage="writing")
         recipe = extract_recipe(media)
+        if not db.get(rid):
+            return  # supprimée pendant la rédaction : pas de photo orpheline
         frame = media.frames[len(media.frames) // 2] if media.frames else None
-        db.update(rid, status="done", stage=None, error=None, data=recipe.model_dump(), author=media.author,
+        db.replace_data(rid, recipe.model_dump())
+        db.update(rid, status="done", stage=None, error=None, author=media.author,
                   platform=media.platform, thumbnail=save_thumbnail(rid, media.thumbnail, frame),
                   url=media.url, nutrition_status="pending" if recipe.is_recipe else None)
     except Exception as e:  # noqa: BLE001 - on remonte l'erreur à l'utilisateur
@@ -124,6 +134,9 @@ def compute_nutrition(rid: str, assign_folders: bool = False) -> None:
     try:
         folders = db.list_folders() if assign_folders else []
         summary, folder_ids = nutrition.analyze(r["data"], folders)
+        now = (db.get(rid) or {}).get("data") or {}
+        if any(now.get(k) != r["data"].get(k) for k in ("ingredients", "servings")):
+            return  # recette modifiée ou supprimée pendant le calcul : un autre calcul est déjà lancé
         if links := db.ingredient_products(rid):  # produits scannés : valeurs de leur étiquette
             summary = nutrition.apply_products(summary, r["data"], links)
         db.update(rid, nutrition=summary, nutrition_status="done")
@@ -384,7 +397,7 @@ def edit_recipe(rid: str, req: RecipeEdit) -> dict:
         raise HTTPException(409, "La recette est encore en cours d'import.")
     new = req.data.model_dump()
     old = r["data"] or {}
-    db.update(rid, data=new)
+    db.replace_data(rid, new)
     if new.get("is_recipe") and (new["ingredients"] != old.get("ingredients") or new["servings"] != old.get("servings")):
         db.update(rid, nutrition_status="pending", error=None)
         pool.submit(compute_nutrition, rid)
@@ -405,9 +418,7 @@ async def upload_image(rid: str, request: Request) -> dict:
     if not body or len(body) > MAX_IMAGE:
         raise HTTPException(413, "Photo vide ou trop lourde (8 Mo maximum).")
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[kind]
-    for old in ("jpg", "png", "webp"):
-        if old != ext and os.path.exists(os.path.join(THUMBS, f"{rid}.{old}")):
-            os.remove(os.path.join(THUMBS, f"{rid}.{old}"))
+    remove_thumbnails(rid, keep=ext)
     with open(os.path.join(THUMBS, f"{rid}.{ext}"), "wb") as f:
         f.write(body)
     # ?v= : nouvelle adresse à chaque photo, sinon le téléphone garderait l'ancienne en cache
@@ -417,7 +428,9 @@ async def upload_image(rid: str, request: Request) -> dict:
 
 @app.delete("/api/recipes/{rid}")
 def delete_recipe(rid: str) -> dict:
-    db.delete(rid)
+    if db.get(rid):
+        db.delete(rid)
+        remove_thumbnails(rid)
     return {"ok": True}
 
 
